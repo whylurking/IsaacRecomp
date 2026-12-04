@@ -1,4 +1,4 @@
-THE BINDING OF ISAAC — native port for Nintendo Switch (homebrew) — version 1.7.0
+THE BINDING OF ISAAC — native port for Nintendo Switch (homebrew) — version 1.8.0
 =================================================================================
 
 All three versions of the Flash game on Steam are supported: the original, Wrath of the
@@ -139,7 +139,8 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
                   mode, a tap with three fingers opens / closes it too. Everything it can
                   do: tools/genesis_wiki.html. While it is on, NOTHING IS SAVED (no
                   unlocks, achievements or statistics; your save is left as it was).
-                  Its "unlock" command unlocks everything until you close the game.
+                  Its "unlock" command unlocks everything until you close the game;
+                  "mod" turns the other mods on or off for the session.
   WideSaac        fill = 1: the game's background instead of black bars at the
                   sides of the screen; with Hyper Zoom
                   (hyper_zoom = 1) the room fills the screen while you play, with the
@@ -149,13 +150,19 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
   PillLog         the effect of pills you already took this run, written over them, in
                   the pickup banner and in a list on the pause screen.
   Itemnomicon    walk up to an item, trinket or card and a card over it shows its
-                  name, the stats it changes and what it does.
+                  name, the stats it changes and what it does (and, in the collection,
+                  a note under the item you point at).
   BaseTime        speedrun timers (game time, and total time with milliseconds);
                   your last and best times on the main menu.
   The Gone        a new character (like Rebirth's The Lost) after the last one on the
                   character select screen: no hearts, one hit and he dies. Unlock him
                   by clearing three floors in a row without a hit or a heart; with him,
                   Mom's Heart, Isaac and Satan unlock four new things of his own.
+  Bumba           a new character (Wrath of the Lamb, Eternal Edition): a bum who
+                  shoots coins (each tear a coin; out of coins, dry tears) and whose
+                  coin kills drop coins. Unlock him by holding 99 coins at once; with
+                  him, Mom, Isaac, Satan and ??? unlock Mom's Contact to start with
+                  and three new items (Bumba Friend, Piggy Bomb, Penny Shot).
   RainbowVision   colours for colour-blind players.
   Good Saac       22 fixes for known bugs of the Flash games (wrong item texts, empty death
                   diary pictures, an Eternal Heart that didn't save ???, pills for sale
@@ -164,7 +171,9 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
                   deal door hidden after Mom, a freeze when no item is left, a new run
                   starting in the last run's doorway, familiars' shots gone wrong
                   next to Robo-Baby...), and no limit to the babies that follow
-                  you, as in Rebirth. Each one can be turned off.
+                  you, as in Rebirth. Each one can be turned off. Option teleport (off):
+                  in a room with no enemies left, tap a visited room on the map (the
+                  touch screen, handheld) to teleport there.
   Continuum       leave a run and carry on with it later (Rebirth's "Continue"): in the
                   pause screen's "Are you sure you want me to die?", "No" in a room with
                   no enemies saves the run; the next Start goes back into it. B goes
@@ -177,6 +186,11 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
   Marksman        completion marks for each character, as in Rebirth (Mom, Mom's Heart,
                   Isaac, Satan, ???), on a new note of the character select; during a
                   challenge, the goal's mark in the HUD band, top left.
+  Flash Seed      seeds, as in Rebirth: every run has one, on the pause screen. On the
+                  character select, Y opens a note to choose one (the console's
+                  keyboard; or the D-pad: up / down change the character, left / right
+                  move; A OK, B back, Y the keyboard again, X clear). A chosen seed's
+                  runs make the same floors and rooms, and nothing they do is kept.
 
 IF SOMETHING GOES WRONG
 -----------------------

@@ -36,6 +36,7 @@
 namespace fl {
 bool recompInGameplay(bool* inGame);
 extern bool g_saveLocked;
+extern bool g_rootGuardKeep;
 void sharedObjectFlushAll();
 void goneUnlockAll();
 std::string g_modsSaveDir;
@@ -53,6 +54,7 @@ Value root() { return Value((Object*)vm.root); }
 Value V(const Value& o, const char* k) { return o.isObj() ? getMemK(o, intern(k)) : VUNDEF; }
 void S(const Value& o, const char* k, const Value& v) { if (o.isObj()) setMemK(o, intern(k), v); }
 double num(const Value& v, double def = 0) { double d = toNum(v); return std::isfinite(d) ? d : def; }
+Value arrGet(const Value& a, int i) { return a.isObj() ? getMem(a, Value((double)i)) : VUNDEF; }
 std::string game() { return g_game ? g_game->tag : "wotl"; }
 Value call(const Value& obj, const char* fn, std::initializer_list<Value> args) {
     std::vector<Value> av(args);
@@ -195,12 +197,13 @@ double ovr(int i) { return s_ovr[i].load(); }
 bool anyCreateOvr() { return std::isfinite(ovr(3)) || std::isfinite(ovr(4)); }
 
 // ---- wrappers of the game's functions on _root.a
-enum { H_DMGDO, H_FIRR, H_CREATE, H_PLAYERHURT, H_COUNT };
-const char* kHookName[H_COUNT] = {"dmgdo", "firr", "create", "playerhurt"};
+enum { H_DMGDO, H_FIRR, H_CREATE, H_PLAYERHURT, H_FRAME, H_COUNT };
+const char* kHookName[H_COUNT] = {"dmgdo", "firr", "create", "playerhurt", "onEnterFrame"};
 // (mod_hook.h: shared with the other mods that wrap the same functions, Challenge Lab's base stats)
-GameHook g_hook[H_COUNT] = {{"dmgdo"}, {"firr"}, {"create"}, {"playerhurt"}};
+GameHook g_hook[H_COUNT] = {{"dmgdo"}, {"firr"}, {"create"}, {"playerhurt"}, {"onEnterFrame"}};
+extern double s_mhpOvr;
 Value callOrig(int h, Act& ac, Value thisv, int argc, Value* argv) { return callGameOrig(g_hook[h], ac, thisv, argc, argv); }
-double fireDelay(double tearsPerSecond) { return std::max(1.0, 30.0 / tearsPerSecond - 1); }
+double fireDelay(double tearsPerSecond) { return std::max(0.0, 30.0 / tearsPerSecond - 1); }
 // the game's own shot-speed multiplier (StatOn's formula) without the override
 double gameShotSpeed() {
     double o = s_ovr[4].exchange(NAN), st[6]; currentStats(st, false); s_ovr[4] = o;
@@ -237,13 +240,19 @@ Value wPlayerhurt(Act& ac, Value t, int argc, Value* argv) {
     if (g_god) return VUNDEF;
     return callOrig(H_PLAYERHURT, ac, t, argc, argv);
 }
-const NativeFn kHookFn[H_COUNT] = {wDmgdo, wFirr, wCreate, wPlayerhurt};
+Value wFrame(Act& ac, Value t, int argc, Value* argv) {
+    Value r = callOrig(H_FRAME, ac, t, argc, argv);
+    if (std::isfinite(s_mhpOvr)) S(player(), "mhp", Value(s_mhpOvr));   // (after the game held them to 12)
+    return r;
+}
+const NativeFn kHookFn[H_COUNT] = {wDmgdo, wFirr, wCreate, wPlayerhurt, wFrame};
 bool hookWanted(int h) {
     switch (h) {
         case H_DMGDO: return std::isfinite(ovr(2));
         case H_FIRR: return std::isfinite(ovr(1));
         case H_CREATE: return anyCreateOvr();
         case H_PLAYERHURT: return g_god;
+        case H_FRAME: return std::isfinite(s_mhpOvr);
     }
     return false;
 }
@@ -263,20 +272,29 @@ void updateHooks() {
 
 // ---- write guard: no unlocks; the speed held
 Object* g_locker = nullptr;
-Str* kPlaysp = nullptr;
+Str* kPlaysp = nullptr; Str* kCoins = nullptr; Str* kBombs = nullptr; Str* kKeys = nullptr; Str* kHp = nullptr; Str* kMhp = nullptr;
+Object* g_playerObj = nullptr;
+bool bigCounts();
 bool writeGuard(Object* o, Str* k, Value& v) {
     if (o == g_locker) {   // an unlock turning on (they never turn off): dropped
         Value cur = getProp(o, k);
         return !(truthy(v) && !truthy(cur));
     }
     if (o == (Object*)vm.root && k == kPlaysp && std::isfinite(ovr(0))) v = Value(ovr(0));
+    if (o == (Object*)vm.root && (k == kCoins || k == kBombs || k == kKeys) && v.isNum() && v.n == 99 && num(getProp(o, k)) > 99) return false;   // (the game's hold to 99)
+    // past 12 containers: the game holds the red hearts to its own count of them (12) every image - not those
+    if (o == g_playerObj && std::isfinite(s_mhpOvr) && k == kHp && v.isNum() && v.n <= 12 && num(getProp(o, k)) > v.n && v.n == num(getProp(o, kMhp))) return false;
     return true;
 }
+bool bigCounts() { for (const char* k : {"coins", "bombs", "keys"}) if (num(V(root(), k)) > 99) return true; return false; }
 void updateGuards() {
     Value lk = V(root(), "locker");
     Object* l = lk.isObj() ? lk.o : nullptr;
     if (l != g_locker) { g_locker = l; if (l) l->guarded = 1; }
-    vm.root->guarded = std::isfinite(ovr(0)) ? 1 : 0;
+    if (!kCoins) { kCoins = intern("coins"); kBombs = intern("bombs"); kKeys = intern("keys"); kHp = intern("hp"); kMhp = intern("mhp"); }
+    Value p = player();
+    if (p.isObj() && std::isfinite(s_mhpOvr)) { g_playerObj = p.o; p.o->guarded = 1; }
+    vm.root->guarded = std::isfinite(ovr(0)) || bigCounts() || g_rootGuardKeep ? 1 : 0;
 }
 
 // ============================================================ commands
@@ -286,9 +304,17 @@ struct Args { std::string line, cmd; std::vector<std::string> w; std::string res
     while (ss >> x) { if (i++ >= from) r += (r.empty() ? "" : " ") + x; }
     return r;
 } };
-struct Cmd { const char* name; const char* alias; const char* usage; const char* help; void (*fn)(const Args&); bool needRun; };
+struct Cmd { const char* name; const char* alias; const char* usage; const char* help; void (*fn)(const Args&); bool needRun; };   // alias: "a|b|c"
 extern const Cmd kCmds[];
 extern const int kCmdCount;
+bool cmdIs(const Cmd& c, const std::string& q) {
+    if (q == c.name) return true;
+    std::string al = c.alias; size_t i = 0;
+    while (i <= al.size()) { size_t j = al.find('|', i); if (j == std::string::npos) j = al.size(); if (j > i && al.compare(i, j - i, q) == 0) return true; i = j + 1; }
+    return false;
+}
+const Cmd* findCmd(const std::string& q) { for (int i = 0; i < kCmdCount; i++) if (cmdIs(kCmds[i], q)) return &kCmds[i]; return nullptr; }
+std::string canonCmd(const std::string& q) { const Cmd* c = findCmd(lower(q)); return c ? c->name : lower(q); }
 
 bool needRun() { if (inRun()) return true; err("Only during a run (not in a cutscene or a boss intro)"); return false; }
 int intArg(const Args& a, size_t i, int def) { double d; return i < a.w.size() && isNumber(a.w[i], &d) ? (int)d : def; }
@@ -298,10 +324,10 @@ void cmdHelp(const Args& a) {
         std::string q = lower(a.w[1]);
         for (int i = 0; i < kCmdCount; i++) {
             const Cmd& c = kCmds[i];
-            if (q == c.name || (c.alias[0] && q == c.alias)) {
+            if (cmdIs(c, q)) {
                 out(fmt("%s %s", c.name, c.usage), C_HEAD);
                 out(c.help);
-                if (c.alias[0]) out(fmt("Short: %s", c.alias), C_DIM);
+                if (c.alias[0]) { std::string al = c.alias; for (auto& ch : al) if (ch == '|') ch = ','; out(fmt("Also: %s", al.c_str()), C_DIM); }
                 return;
             }
         }
@@ -360,6 +386,10 @@ void cmdSpawn(const Args& a) {
     std::string kind = lower(w[1]);
     bool named = kind == "item" || kind == "pedestal" || kind == "trinket" || kind == "card" || kind == "pill" || kind == "enemy" || kind == "boss";
     if (w.size() > (named ? 3u : 2u) && isNumber(w.back(), &cn) && cn >= 1 && cn == (int)cn) { count = std::min(20, (int)cn); w.pop_back(); }
+    else if (w.size() > 2 && isNumber(w[1], &cn) && cn >= 1 && cn <= 20 && cn == (int)cn && !named) {   // (spawn 3 pennies)
+        count = (int)cn; w.erase(w.begin() + 1); kind = lower(w[1]);
+        named = kind == "item" || kind == "pedestal" || kind == "trinket" || kind == "card" || kind == "pill" || kind == "enemy" || kind == "boss";
+    }
     std::string q; for (size_t i = 2; i < w.size(); i++) q += (q.empty() ? "" : " ") + w[i];
     std::vector<const Named*> many;
     auto put = [&](double type, bool nearP, const std::string& what) {
@@ -368,7 +398,17 @@ void cmdSpawn(const Args& a) {
     };
     if (kind == "item" || kind == "pedestal") {
         int id = findNamed(itemNames(), q, many); if (id < 0) { err(lookupError("item", q, many)); return; }
-        for (auto& n : itemNames()) if (n.id == id) { put(5.1 + id / 10000.0, true, n.name + " (on a pedestal)"); return; }
+        // (create's pedestal type is 5.1 + item / 10000 only up to item 99 - past it the type means something else -:
+        // a pedestal of item 1, made the item asked for, as the game shows one)
+        for (auto& n : itemNames()) if (n.id == id) {
+            for (int i = 0; i < count; i++) {
+                double x, y; spawnPos(i, count, true, x, y);
+                Value b = create(x, y, id < 100 ? 5.1 + id / 10000.0 : 5.1001);
+                if (id >= 100 && b.isObj()) { S(b, "it", Value((double)id)); Value pic = V(V(V(V(b, "d"), "d"), "d"), "d"); if (pic.isObj()) call(pic, "gotoAndStop", {Value((double)id)}); }
+            }
+            ok(count > 1 ? fmt("Spawned %d x %s (on a pedestal)", count, n.name.c_str()) : fmt("Spawned %s (on a pedestal)", n.name.c_str()));
+            return;
+        }
     }
     if (kind == "trinket") {
         if (game() == "og") { err("The original game has no trinkets"); return; }
@@ -386,8 +426,9 @@ void cmdSpawn(const Args& a) {
     }
     // a pickup by name
     std::string k; for (size_t i = 1; i < w.size(); i++) k += norm(w[i]);
+    auto single = [](std::string x) { if (x.size() > 3 && x.compare(x.size() - 3, 3, "ies") == 0) return x.substr(0, x.size() - 3) + "y"; if (x.size() > 1 && x.back() == 's') x.pop_back(); return x; };
     for (auto& p : kPickups) {
-        if (k == p.name || k == std::string(p.name) + "s") {
+        if (k == p.name || single(k) == p.name || (std::string(p.name) == "coin" && (k == "money" || k == "cent"))) {
             if (p.notOg && game() == "og") { err(fmt("The original game has no %s", p.name)); return; }
             put(5 + p.frame / 100.0 + p.col * 1e-9, true, p.what); return;
         }
@@ -441,26 +482,48 @@ void setNum(const Value& o, const char* k, const std::string& name, const Args& 
     S(o, k, Value(d));
     ok(fmt("%s: %s", name.c_str(), fnum(d).c_str()));
 }
-void cmdCoins(const Args& a) { setNum(root(), "coins", "Coins", a, 0, 99); }
-void cmdBombs(const Args& a) { setNum(root(), "bombs", "Bombs", a, 0, 99); }
-void cmdKeys(const Args& a) { setNum(root(), "keys", "Keys", a, 0, 99); }
-void cmdSoul(const Args& a) { setNum(root(), "armor", "Soul hearts", a, 0, 12, true); }
+// coins, bombs and keys up to 999: the game holds them to 99 every image (a's onEnterFrame writes min(99, n)); that
+// write is let through only when it doesn't take away what the console gave (the root's write guard)
+void cmdCoins(const Args& a) { setNum(root(), "coins", "Coins", a, 0, 999); updateGuards(); }
+void cmdBombs(const Args& a) { setNum(root(), "bombs", "Bombs", a, 0, 999); updateGuards(); }
+void cmdKeys(const Args& a) { setNum(root(), "keys", "Keys", a, 0, 999); updateGuards(); }
+void cmdSoul(const Args& a) { setNum(root(), "armor", "Soul hearts", a, 0, 999, true); }
+// heart containers: the game works them out every image from the character's and the items' (ups[22] holds the
+// difference, as Challenge Lab does) and holds them to 12; past 12 the console holds them itself (s_mhpOvr: a's
+// onEnterFrame wrapped), until "maxhp" 12 or less. The HUD draws 12 at most: the rest count all the same.
+double s_mhpOvr = NAN;
+double maxHearts() { Value p = player(); double m = num(V(p, "mhp"), 3); return std::isfinite(s_mhpOvr) ? std::max(m, s_mhpOvr) : m; }
 void cmdHp(const Args& a) {
     double d; Value p = player();
     if (a.w.size() < 2 || !isNumber(a.w[1], &d)) { err("hp <hearts> (halves: 2.5)"); return; }
-    double m = num(V(p, "mhp"), 3);
+    double m = maxHearts();
     d = std::max(0.5, std::min(m, std::round(d * 2) / 2));
     S(p, "hp", Value(d)); ok(fmt("Red hearts: %s of %s", fnum(d).c_str(), fnum(m).c_str()));
 }
 void cmdMaxhp(const Args& a) {
     double d; Value p = player();
-    if (a.w.size() < 2 || !isNumber(a.w[1], &d)) { err("maxhp <heart containers>"); return; }
-    d = std::max(0.0, std::min(12.0, std::round(d)));
+    if (a.w.size() < 2 || !isNumber(a.w[1], &d)) { err("maxhp <heart containers> (0-999)"); return; }
+    d = std::max(0.0, std::min(999.0, std::round(d)));
+    double now = num(V(p, "mhp"), 3), want = std::min(12.0, d), delta = want - now;
+    Value u1 = V(root(), "ups"), u2 = V(gameA(), "ups");
+    if (delta != 0) {
+        if (u1.isObj()) setMem(u1, Value(22.0), Value(num(arrGet(u1, 22)) + delta));
+        if (u2.isObj() && u2.o != u1.o) setMem(u2, Value(22.0), Value(num(arrGet(u2, 22)) + delta));
+    }
+    s_mhpOvr = d > 12 ? d : NAN; updateGuards();
     S(p, "mhp", Value(d)); if (num(V(p, "hp")) > d) S(p, "hp", Value(d));
-    ok(fmt("Heart containers: %s", fnum(d).c_str()));
+    updateHooks();
+    ok(d > 12 ? fmt("Heart containers: %s (the HUD shows 12)", fnum(d).c_str()) : fmt("Heart containers: %s", fnum(d).c_str()));
 }
 void cmdHeal(const Args&) { Value p = player(); S(p, "hp", V(p, "mhp")); ok("Healed"); }
-void cmdCharge(const Args&) { S(root(), "itc", Value(1.0)); ok("Active item charged"); }
+bool g_chargeAlways = false;   // (charge always: kept charged every tick, until charge normal)
+void cmdCharge(const Args& a) {
+    std::string v = a.w.size() > 1 ? lower(a.w[1]) : "";
+    if (v == "always" || v == "on" || v == "infinite") { g_chargeAlways = true; S(root(), "itc", Value(1.0)); ok("Active item: always charged (charge normal to stop)"); return; }
+    if (v == "normal" || v == "off" || v == "reset") { g_chargeAlways = false; ok("Active item: charges as usual"); return; }
+    if (!v.empty()) { err("charge [always|normal]"); return; }
+    S(root(), "itc", Value(1.0)); ok("Active item charged");
+}
 void cmdStat(int i, const Args& a) {
     if (a.w.size() < 2) {
         double st[6]; currentStats(st);
@@ -476,7 +539,7 @@ void cmdStat(int i, const Args& a) {
     }
     double d;
     if (!isNumber(v, &d)) { err(fmt("%s <number> | reset", kStatNames[i])); return; }
-    static const double lo[6] = {0.2, 0.5, 0.1, 1, 0.3, -10}, hi[6] = {3, 15, 500, 30, 4, 50};
+    static const double lo[6] = {0.1, 0.1, 0.1, 1, 0.1, -99}, hi[6] = {5, 30, 999, 100, 10, 99};
     d = std::max(lo[i], std::min(hi[i], d));
     if (i == 5) {
         if (V(root(), "luck").t == T_UNDEF && game() == "og") { err("The original game has no luck"); return; }
@@ -619,6 +682,8 @@ void stageTick() {
     bool alt = num(V(root(), "altchap")) == 9;
     if (g_stage.want == 0 && alt && g_stage.tries++ < 12) { makeFloor(); return; }
     g_stage.on = false;
+    Value levn = V(A, "levn"); Value nm = arrGet(levn, (int)num(V(root(), "chaps")));
+    if (game() == "og" && nm.t == T_STR) S(V(root(), "hud"), "chaps", nm);
 }
 void cmdNext(const Args&) {
     double c = num(V(root(), "chaps"), 1);
@@ -684,39 +749,90 @@ void cmdUnlock(const Args&) {
     ok(n ? fmt("Everything unlocked (%d new) until you close the game: not saved. Back to the main menu to see it.", n) : "Everything is already unlocked");
 }
 
+// mod: the mods, on or off and their options, changed for this session only (mods.txt is not touched). Most read their
+// options all the time; some take a change only from the next room or run.
+void cmdMod(const Args& a) {
+    if (a.w.size() < 2) {
+        out("Mods (mod <mod> for its options, mod <mod> on|off, mod <mod> <option> <value>):", C_HEAD);
+        std::string line;
+        for (auto& m : modsAll()) {
+            if (!m.known) continue;
+            std::string e = fmt("%s %s", m.id.c_str(), m.enabled ? "on" : "off");
+            if (line.size() + e.size() > 64) { out(line); line.clear(); }
+            line += (line.empty() ? "" : "   ") + e;
+        }
+        if (!line.empty()) out(line);
+        return;
+    }
+    ModInfo* m = modFind(a.w[1]);
+    if (!m || !m->known) { err(fmt("No mod \"%s\" (mod: the list)", a.w[1].c_str())); return; }
+    auto showOpt = [&](const std::string& k) {
+        std::string note = m->optNotes.count(k) ? m->optNotes.at(k) : "";
+        if (note.compare(0, k.size(), k) == 0) { size_t e = note.find_first_of(" :", k.size() + 3); size_t q = note.find(' ', note.find('=') + 2); size_t cut = std::min(e == std::string::npos ? note.size() : e, q == std::string::npos ? note.size() : q); note = note.substr(std::min(note.size(), cut + 1)); if (!note.empty() && note[0] == ' ') note.erase(0, 1); }
+        if (note.size() > 70) note = note.substr(0, 67) + "...";
+        out(fmt("  %s = %s", k.c_str(), m->opt(k).c_str()));
+        if (!note.empty()) out("    " + note, C_DIM);
+    };
+    if (a.w.size() == 2) {
+        out(fmt("%s (%s): %s", m->name.c_str(), m->id.c_str(), m->enabled ? "on" : "off"), C_HEAD);
+        if (m->optKeys.empty()) out("No options", C_DIM);
+        for (auto& k : m->optKeys) showOpt(k);
+        return;
+    }
+    std::string w2 = lower(a.w[2]);
+    if (a.w.size() == 3 && (w2 == "on" || w2 == "off" || w2 == "enable" || w2 == "disable")) {
+        bool on = w2 == "on" || w2 == "enable";
+        if (m->engine == "genesis") { err("GenesisConsole stays on while you use it"); return; }
+        m->enabled = on;
+        ok(fmt("%s %s for this session (not saved)", m->name.c_str(), on ? "on" : "off"));
+        return;
+    }
+    std::string key;
+    for (auto& k : m->optKeys) if (lower(k) == w2) key = k;
+    if (key.empty()) for (auto& k : m->optKeys) if (norm(k).compare(0, norm(w2).size(), norm(w2)) == 0) { if (!key.empty()) { key.clear(); break; } key = k; }
+    if (key.empty()) { std::string ks; for (auto& k : m->optKeys) ks += (ks.empty() ? "" : ", ") + k; err(fmt("%s has no option \"%s\"%s", m->name.c_str(), a.w[2].c_str(), ks.empty() ? "" : (" (" + ks + ")").c_str())); return; }
+    if (a.w.size() == 3) { showOpt(key); return; }
+    std::string v = a.rest(3), lv = lower(v), cur = m->opt(key);
+    if ((cur == "0" || cur == "1") && (lv == "on" || lv == "yes" || lv == "true")) v = "1";
+    if ((cur == "0" || cur == "1") && (lv == "off" || lv == "no" || lv == "false")) v = "0";
+    m->options[key] = v;
+    ok(fmt("%s: %s = %s for this session (not saved)", m->name.c_str(), key.c_str(), v.c_str()));
+}
+
 const Cmd kCmds[] = {
-    {"help", "?", "[command]", "The commands, or how one works.", cmdHelp, false},
-    {"give", "g", "<item>", "Gives an item, as if picked up: its number or name (give 7, give blood of the martyr, give mom's knife). Tab completes the name.", cmdGive, true},
-    {"remove", "r", "<item>", "Takes an item away (one of it). One-time effects (hearts, pickups it gave) stay.", cmdRemove, true},
-    {"spawn", "s", "<what> [count]", "Spawns next to you: an enemy or boss by name or type number (spawn gaper 3, spawn monstro, spawn 10.1), a pickup (heart, halfheart, soulheart, eternalheart, penny, nickel, dime, key, goldenkey, bomb, doublebomb, trollbomb, chest, lockedchest, slotmachine), or: item <item>, trinket <name>, card <name>, pill [1-6]. Up to 20 at once.", cmdSpawn, true},
-    {"unlock", "", "", "Unlocks everything (characters, items, chests...) until you close the game. Nothing is saved.", cmdUnlock, false},
-    {"kill", "killall", "", "Kills every enemy in the room.", cmdKill, true},
-    {"god", "", "[on|off]", "God mode: nothing hurts you. Without on/off it switches.", cmdGod, true},
-    {"doors", "", "[on|off]", "Opens the room's doors now, like Dad's Key. \"doors on\" keeps opening them in every room.", cmdDoors, true},
-    {"goto", "tp", "<room>", "Teleports to a room of this floor: start, boss, treasure, treasure2, shop, secret, supersecret, library, arcade, curse, challenge, sacrifice, miniboss, devil, angel, error.", cmdGoto, true},
-    {"stage", "", "<floor> [alt|normal]", "Goes to a floor: its number (1-2 basement, 3-4 caves, 5-6 depths, 7-8 womb, 9 sheol, 11 the chest) or its name with 1 or 2 (stage cellar 2, stage catacombs, stage necropolis, stage utero, stage cathedral, stage chest). With a number, alt or normal picks the alternative floor or not; otherwise the game picks, as usual.", cmdStage, true},
-    {"next", "", "", "Goes down to the next floor.", cmdNext, true},
-    {"map", "", "", "Shows the whole map of this floor, with the secret rooms.", cmdMap, true},
-    {"hp", "", "<hearts>", "Red hearts (halves allowed: hp 2.5), up to your heart containers.", cmdHp, true},
-    {"maxhp", "", "<containers>", "Heart containers (0-12).", cmdMaxhp, true},
-    {"soul", "", "<hearts>", "Soul hearts.", cmdSoul, true},
-    {"heal", "", "", "Fills your red hearts.", cmdHeal, true},
-    {"coins", "", "<0-99>", "Sets your coins.", cmdCoins, true},
-    {"bombs", "", "<0-99>", "Sets your bombs.", cmdBombs, true},
-    {"keys", "", "<0-99>", "Sets your keys.", cmdKeys, true},
-    {"charge", "", "", "Charges your active item.", cmdCharge, true},
-    {"speed", "", "<0.2-3> | reset", "Fixes your speed (1 at the start) whatever your items say, until reset.", cmdSpeed, true},
-    {"tears", "", "<0.5-15> | reset", "Fixes your tears (shots per second, 2.73 at the start) until reset.", cmdTears, true},
-    {"damage", "", "<0.1-500> | reset", "Fixes your damage (3.5 at the start) until reset. Items that multiply tear damage still do.", cmdDamage, true},
-    {"range", "", "<1-30> | reset", "Fixes your range (6.5 at the start) until reset.", cmdRange, true},
-    {"shotspeed", "", "<0.3-4> | reset", "Fixes your shot speed (1 at the start) until reset.", cmdShotspeed, true},
-    {"luck", "", "<-10-50>", "Sets your luck (Wrath of the Lamb, Eternal Edition).", cmdLuck, true},
-    {"stats", "", "", "Your stats, hearts and pickups.", cmdStats, true},
-    {"items", "", "", "The items you have, with their numbers.", cmdItems, true},
-    {"find", "", "<text>", "Searches items, trinkets, cards, enemies, bosses and pickups by name and shows their numbers.", cmdFind, false},
-    {"clear", "cls", "", "Clears the console.", cmdClear, false},
-    {"close", "exit", "", "Closes the console (also Esc, the console key, or B).", cmdClose, false},
-    {"enemylist", "", "", "Every enemy and boss the console knows (* boss).", cmdDebugEnemies, false},
+    {"help", "?|h|commands", "[command]", "The commands, or how one works.", cmdHelp, false},
+    {"give", "g|item|add|get", "<item>", "Gives an item, as if picked up: its number or name (give 7, give blood of the martyr, give mom's knife). Tab completes the name.", cmdGive, true},
+    {"remove", "r|rm|take|del|delete", "<item>", "Takes an item away (one of it). One-time effects (hearts, pickups it gave) stay.", cmdRemove, true},
+    {"spawn", "s|summon|sp", "<what> [count]", "Spawns next to you: an enemy or boss by name or type number (spawn gaper 3, spawn monstro, spawn 10.1), a pickup (heart, halfheart, soulheart, eternalheart, penny, nickel, dime, key, goldenkey, bomb, doublebomb, trollbomb, chest, lockedchest, slotmachine; plurals too), or: item <item>, trinket <name>, card <name>, pill [1-6]. Up to 20 at once.", cmdSpawn, true},
+    {"unlock", "unlockall", "", "Unlocks everything (characters, items, chests...) until you close the game. Nothing is saved.", cmdUnlock, false},
+    {"kill", "killall|ka", "", "Kills every enemy in the room.", cmdKill, true},
+    {"god", "godmode|invincible", "[on|off]", "God mode: nothing hurts you. Without on/off it switches.", cmdGod, true},
+    {"doors", "door|opendoors", "[on|off]", "Opens the room's doors now, like Dad's Key. \"doors on\" keeps opening them in every room.", cmdDoors, true},
+    {"goto", "tp|room|teleport", "<room>", "Teleports to a room of this floor: start, boss, treasure, treasure2, shop, secret, supersecret, library, arcade, curse, challenge, sacrifice, miniboss, devil, angel, error.", cmdGoto, true},
+    {"stage", "floor|level|lvl", "<floor> [alt|normal]", "Goes to a floor: its number (1-2 basement, 3-4 caves, 5-6 depths, 7-8 womb, 9 sheol, 11 the chest) or its name with 1 or 2 (stage cellar 2, stage catacombs, stage necropolis, stage utero, stage cathedral, stage chest). With a number, alt or normal picks the alternative floor or not; otherwise the game picks, as usual.", cmdStage, true},
+    {"next", "nextfloor|descend", "", "Goes down to the next floor.", cmdNext, true},
+    {"map", "reveal|fullmap", "", "Shows the whole map of this floor, with the secret rooms.", cmdMap, true},
+    {"hp", "health|hearts|heart|red", "<hearts>", "Red hearts (halves allowed: hp 2.5), up to your heart containers.", cmdHp, true},
+    {"maxhp", "mhp|containers|container|maxhearts|maxhealth", "<0-999>", "Heart containers. The game holds them to 12 on its own; past 12 the console keeps them (the HUD shows 12) until you set 12 or less.", cmdMaxhp, true},
+    {"soul", "souls|soulheart|soulhearts|armor|blue", "<0-999>", "Soul hearts.", cmdSoul, true},
+    {"heal", "fullheal", "", "Fills your red hearts.", cmdHeal, true},
+    {"coins", "coin|money|cents|pennies|penny", "<0-999>", "Sets your coins (past 99: kept by the console).", cmdCoins, true},
+    {"bombs", "bomb", "<0-999>", "Sets your bombs (past 99: kept by the console).", cmdBombs, true},
+    {"keys", "key", "<0-999>", "Sets your keys (past 99: kept by the console).", cmdKeys, true},
+    {"charge", "recharge|battery", "[always|normal]", "Charges your active item. always: keeps it charged all the time; normal: back to the usual.", cmdCharge, true},
+    {"speed", "spd|movespeed|move", "<0.1-5> | reset", "Fixes your speed (1 at the start) whatever your items say, until reset.", cmdSpeed, true},
+    {"tears", "tear|tps|firerate|rate|fire", "<0.1-30> | reset", "Fixes your tears (shots per second, 2.73 at the start) until reset.", cmdTears, true},
+    {"damage", "dmg|dam|dmgs|power", "<0.1-999> | reset", "Fixes your damage (3.5 at the start) until reset. Items that multiply tear damage still do.", cmdDamage, true},
+    {"range", "rng|rang", "<1-100> | reset", "Fixes your range (6.5 at the start) until reset.", cmdRange, true},
+    {"shotspeed", "ss|shot|shots|sspeed|shotspd", "<0.1-10> | reset", "Fixes your shot speed (1 at the start) until reset.", cmdShotspeed, true},
+    {"luck", "lck|lk", "<-99-99>", "Sets your luck (Wrath of the Lamb, Eternal Edition).", cmdLuck, true},
+    {"stats", "stat|st", "", "Your stats, hearts and pickups.", cmdStats, true},
+    {"items", "inv|inventory|itemlist", "", "The items you have, with their numbers.", cmdItems, true},
+    {"find", "search|lookup|f", "<text>", "Searches items, trinkets, cards, enemies, bosses and pickups by name and shows their numbers.", cmdFind, false},
+    {"mod", "mods|options|opt", "[mod] [on|off | <option> <value>]", "The mods: \"mod\" lists them, \"mod goodsaac\" shows a mod's options, \"mod goodsaac teleport 1\" changes one, \"mod staton off\" turns a mod off. Only for this session: nothing is saved. Most mods take a change at once; some from the next room or run.", cmdMod, false},
+    {"clear", "cls|clean", "", "Clears the console.", cmdClear, false},
+    {"close", "exit|quit|q", "", "Closes the console (also Esc, the console key, or B).", cmdClose, false},
+    {"enemylist", "enemies|monsters", "", "Every enemy and boss the console knows (* boss).", cmdDebugEnemies, false},
 };
 const int kCmdCount = sizeof(kCmds) / sizeof(kCmds[0]);
 
@@ -729,7 +845,7 @@ void runCommand(const std::string& raw) {
     a.cmd = lower(a.w[0]);
     for (int i = 0; i < kCmdCount; i++) {
         const Cmd& c = kCmds[i];
-        if (a.cmd == c.name || (c.alias[0] && a.cmd == c.alias)) {
+        if (cmdIs(c, a.cmd)) {
             if (c.needRun && !needRun()) return;
             c.fn(a);
             return;
@@ -768,7 +884,7 @@ std::vector<std::string> candidates(const std::string& line, std::string& head) 
         for (int i = 0; i < kCmdCount; i++) if (std::string(kCmds[i].name).compare(0, k.size(), k) == 0) out.push_back(kCmds[i].name);
         return out;
     }
-    std::string cmd = lower(line.substr(0, sp));
+    std::string cmd = canonCmd(line.substr(0, sp));
     std::string rest = line.substr(sp + 1);
     head = line.substr(0, sp + 1);
     std::vector<Named> pool;
@@ -789,6 +905,16 @@ std::vector<std::string> candidates(const std::string& line, std::string& head) 
     } else if (cmd == "goto" || cmd == "tp") { for (auto& r : kRooms) if (!(r.notOg && game() == "og")) pool.push_back({0, r.name}); }
     else if (cmd == "help" || cmd == "?") { for (int i = 0; i < kCmdCount; i++) pool.push_back({0, kCmds[i].name}); }
     else if (cmd == "god" || cmd == "doors") { pool.push_back({0, "on"}); pool.push_back({0, "off"}); }
+    else if (cmd == "charge") { pool.push_back({0, "always"}); pool.push_back({0, "normal"}); }
+    else if (cmd == "stage") { for (auto& f : kFloors) if (!(game() == "og" && (f.alt || f.chaps == 11))) pool.push_back({0, f.name}); }
+    else if (cmd == "mod") {
+        size_t sp2 = rest.find(' ');
+        if (sp2 == std::string::npos) { for (auto& m : modsAll()) if (m.known) pool.push_back({0, m.id}); }
+        else if (ModInfo* m = modFind(rest.substr(0, sp2))) {
+            head += rest.substr(0, sp2 + 1); rest = rest.substr(sp2 + 1);
+            if (rest.find(' ') == std::string::npos) { pool.push_back({0, "on"}); pool.push_back({0, "off"}); for (auto& k : m->optKeys) pool.push_back({0, k}); }
+        }
+    }
     else if (cmd == "speed" || cmd == "tears" || cmd == "damage" || cmd == "range" || cmd == "shotspeed") pool.push_back({0, "reset"});
     std::string k = norm(rest);
     std::vector<std::string> starts, parts;
@@ -930,7 +1056,7 @@ std::string inputHint() {
     auto c = candidates(g_line.substr(0, g_cur), head);
     if (c.empty()) {
         std::string cmd = lower(g_line.substr(0, g_line.find(' ')));
-        for (int i = 0; i < kCmdCount; i++) if (cmd == kCmds[i].name || (kCmds[i].alias[0] && cmd == kCmds[i].alias)) return std::string(kCmds[i].name) + " " + kCmds[i].usage;
+        if (const Cmd* c = findCmd(cmd)) return std::string(c->name) + " " + c->usage;
         return "";
     }
     std::string s;
@@ -1014,6 +1140,7 @@ void genesisTick(const ModInfo& m) {
     updateGuards();
     if (run) updateHooks();
     if (run && g_doors && !truthy(V(gameA(), "keyo"))) S(gameA(), "keyd", VTRUE);
+    if (run && g_chargeAlways && num(V(root(), "itc")) < 1) S(root(), "itc", Value(1.0));
     stageTick();
     // input
     std::vector<ConEv> evs;

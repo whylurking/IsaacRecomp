@@ -67,6 +67,16 @@
 //                  the items, skipping the last two kinds given - so with more items some never showed. The missing
 //                  babies are made as the game makes them (create(..., 3), `minions` + 1) and their kinds set so
 //                  that each baby item (each copy of it) has one;
+// Good Saac 1.2, an option off by default (not a fix):
+//   teleport       Teleport to Room, as Rebirth's map: in a room with no enemies left (its doors open), a click / tap
+//                  on a room of the map already visited on this floor teleports there (the game's own teleport:
+//                  _root.a.tar and teller(), as GenesisConsole's goto). The player comes in where he came into the
+//                  last room (_root.playerx / playery, the spot inside the door he last went through: the game puts
+//                  him there), or on the free tile nearest to it. The map (_root.mapa) draws room e at map point
+//                  ((e % 10) * 25 + 15, floor(e / 10) * 10 + 7), about 24 x 9 units, as bitmap pixels times _root's
+//                  scale; WideSaac's Minimap+ (fully shown) works too. From Sheol on the game's teleport ignores tar
+//                  (a random room): while ours is on its way, _root.lev is held at the room asked for (root's write
+//                  guard);
 //   select_click   (wotl) changing character with the keys made no sound (the arrows' buttons play it on a click).
 //                  The original and Eternal play it themselves (in Eternal this made it sound twice);
 #include "mods.h"
@@ -74,7 +84,10 @@
 #include "core.h"
 #include "display.h"
 #include "swfdata.h"
+#include "mod_ui.h"
 #include <algorithm>
+#include <atomic>
+#include <ctime>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -83,6 +96,13 @@
 #include <vector>
 
 namespace fl {
+extern bool g_rootGuardKeep;   // (core.cpp)
+extern bool (*g_modMouseHook3)(double x, double y, int type);   // display.cpp
+bool recompInGameplay(bool* inGame);
+std::atomic<bool> g_padQuickReset{false};
+void discordPresence(const std::string& app, bool on, const std::string& details, const std::string& state, int64_t start);
+std::string clabName();
+const char* modCharacterName();   // (main.cpp: a controller's ZL and ZR both held)
 namespace {
 Value V(const Value& o, const char* k) { return o.isObj() ? getMemK(o, intern(k)) : VUNDEF; }
 void S(const Value& o, const char* k, const Value& v) { if (o.isObj()) setMemK(o, intern(k), v); }
@@ -94,6 +114,7 @@ bool isOld() { return !g_game || strcmp(g_game->tag, "eternal") != 0; }   // og 
 struct Opts { bool subtitles = true, names = true, eternalHeart = true, momVoice = true, challengeMusic = true,
               heartName = true, lastWill = true, shopPills = true, challengePause = true, momRed = true, gamekidHead = true,
               daddyStomps = true, footShadow = true, unlocks = true, momDeals = true, breakfast = true, xlDepths = true, forgetMeNow = true, secretsKeys = true, selectClick = true, startSpot = true, familiarShots = true, familiars = true; } g_o;
+bool g_teleport = false;   // (the option: off by default)
 bool isEternal() { return g_game && strcmp(g_game->tag, "eternal") == 0; }
 bool isOg() { return g_game && strcmp(g_game->tag, "og") == 0; }
 Value arrAt(const Value& a, int i) {
@@ -548,6 +569,229 @@ void goodsaacDebug(const std::string&) {   // (tests: "eval gsaac babies") every
     logf("[gsaac] babies %d minions %g\n", n, num(V(a, "minions")));
 }
 
+namespace {
+// ---- Teleport to Room (option teleport, off by default)
+int s_tpTarget = -1; uint32_t s_tpUntil = 0; Object* s_tpFromA = nullptr; int s_tpPressed = -1;
+WriteGuardFn s_prevGuard = nullptr; Str* kLevK = nullptr;
+bool tpGuard(Object* o, Str* k, Value& v) {   // (the room asked for, whatever the game's teleport would pick)
+    if (s_tpTarget >= 0 && o == (Object*)vm.root && k == kLevK) v = Value((double)s_tpTarget);
+    return s_prevGuard ? s_prevGuard(o, k, v) : true;
+}
+bool roomClear(const Value& a) {   // (as Continuum: no enemy keeps the doors shut)
+    return num(V(a, "shutdoor"), 1) == 0 && num(V(a, "ashut"), 1) == 0 && num(V(a, "fra")) > 30 && num(V(a, "gameover")) == 0;
+}
+// the map as drawn: _root.mapa and its matrix on the stage (Minimap+'s with WideSaac's Hyper Zoom)
+bool mapMatrix(Mat& w) {
+    Value mapa = V(root(), "mapa");
+    if (!mapa.isObj() || !mapa.o->isDisplay()) return false;
+    DisplayObject* md = (DisplayObject*)mapa.o;
+    for (DisplayObject* q = md; q; q = q->parent) if (!q->visible) return false;
+    if (wideMinimapAvailable()) {   // (Hyper Zoom: no map in the HUD, only Minimap+)
+        Mat local; if (!wideMinimapMatrix(local) || !md->parent) return false;
+        w = worldMatrix(md->parent) * local;
+    } else w = worldMatrix(md);
+    return true;
+}
+bool canTeleport() {
+    if (!g_teleport || s_tpTarget >= 0) return false;
+    bool inGame = false, play = recompInGameplay(&inGame);
+    Value a = V(root(), "a");
+    return play && a.isObj() && roomClear(a) && num(V(a, "telf")) == 0;
+}
+// the room of the map under a stage point: one visited on this floor, not this one (-1: none)
+int roomAt(double sx, double sy, bool any = false) {
+    Mat w; if (!mapMatrix(w)) return -1;
+    Mat inv; w.invert(inv);
+    double lx, ly; inv.apply(sx, sy, lx, ly);
+    double k = num(V(root(), "_xscale"), 100) / 100; if (k <= 0) k = 1;
+    double mx = lx / k, my = ly / k;
+    Value R = root(), levz = V(R, "levz"), been = V(R, "beenlev");
+    int lev = (int)num(V(R, "lev"), -1);
+    for (int e = 0; e < 110; e++) {
+        double px = (e % 10) * 25 + 15, py = (e / 10) * 10 + 7;
+        if (std::fabs(mx - px) > 12.5 || std::fabs(my - py) > 5) continue;
+        if (!truthy(arrAt(levz, e))) return -1;
+        if (any) return e;
+        return truthy(arrAt(been, e)) && e != lev ? e : -1;
+    }
+    return -1;
+}
+void teleportTo(int e) {
+    Value R = root(), a = V(R, "a");
+    s_tpTarget = e; s_tpUntil = g_tick + 300; s_tpFromA = a.o;
+    S(R, "lastl", VUNDEF);   // (the game's random pick, from Sheol on, skips the last room: never ours, held anyway)
+    S(a, "tar", Value((double)e));
+    callFn(a, "teller", {});
+    logf("goodsaac: teleport to room %d\n", e);
+}
+bool mapRectNow(RectF& r);
+// A press on the map is the map's, from the press to the release, wherever the release is and whether a teleport
+// can happen or not: the game never sees either (its own mouse listener would set a.md - Isaac shooting toward the
+// pointer - on a press it saw, and keep shooting when the release went to the map: Switch's touch screen, issue of
+// v1.8.0). A press elsewhere is never taken, its release neither.
+bool s_tpDownTaken = false;
+bool tpMouse(double x, double y, int type) {   // (display.cpp, logic thread)
+    if (type == 0) return false;
+    if (type == 2) {
+        if (!s_tpDownTaken) { s_tpPressed = -1; return false; }
+        s_tpDownTaken = false;
+        int e = modActive("goodsaac") && canTeleport() ? roomAt(x, y) : -1;
+        if (e >= 0 && e == s_tpPressed) teleportTo(e);
+        s_tpPressed = -1;
+        return true;
+    }
+    if (!modActive("goodsaac")) return false;
+    RectF r;
+    const bool onMap = roomAt(x, y, true) >= 0 || (mapRectNow(r) && x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+    if (!onMap) return false;
+    s_tpDownTaken = true;
+    s_tpPressed = canTeleport() ? roomAt(x, y) : -1;
+    return true;
+}
+// the tile under the player free, or the free one nearest to it (as Continuum)
+void spawnFix(const Value& a) {
+    Value p = V(a, "player"), lz = V(a, "levz"), ball = V(a, "ball");
+    if (!p.isObj()) return;
+    double dx = num(V(p, "xp"), 320), dy = num(V(p, "yp"), 280);
+    auto tileFree = [&](int t) {
+        Value v = arrAt(lz, t);
+        if (!v.isUndef() && num(v) != 0) return false;
+        double x = (t % 16) * 40.0, y = (t / 16) * 40.0;
+        if (ball.isObj() && ball.o->kind == OK_ARRAY)
+            for (auto& o : ((Array*)ball.o)->el) {
+                if (!o.isObj() || !o.o->isDisplay() || o.o == p.o || truthy(V(o, "dones")) || !((DisplayObject*)o.o)->visible) continue;
+                if (std::fabs(num(V(o, "xp"), -999) - x) < 32 && std::fabs(num(V(o, "yp"), -999) - y) < 32) return false;
+            }
+        return true;
+    };
+    int t0 = (int)std::lround(dx / 40) + 16 * (int)std::lround(dy / 40);
+    if (tileFree(t0)) return;
+    double best = 1e30, sx = 320, sy = 400;
+    for (int ty = 4; ty <= 10; ty++)
+        for (int tx = 2; tx <= 14; tx++) {
+            int t = tx + 16 * ty;
+            if (!tileFree(t)) continue;
+            double d = (tx * 40.0 - dx) * (tx * 40.0 - dx) + (ty * 40.0 - dy) * (ty * 40.0 - dy);
+            if (d < best) { best = d; sx = tx * 40.0; sy = ty * 40.0; }
+        }
+    S(p, "xp", Value(sx)); S(p, "yp", Value(sy)); S(p, "_x", Value(sx)); S(p, "_y", Value(sy));
+    logf("goodsaac: teleported onto a free tile (%.0f, %.0f)\n", sx, sy);
+}
+void teleportTick(const Value& R, const Value& a) {
+    if (s_tpTarget < 0) return;
+    vm.root->guarded = 1;
+    if (a.isObj() && a.o != s_tpFromA && (int)num(V(R, "lev"), -1) == s_tpTarget && num(V(a, "fra")) > 1) {
+        spawnFix(a);
+        s_tpTarget = -1;
+    } else if (g_tick > s_tpUntil) s_tpTarget = -1;   // (it didn't happen: let go)
+}
+// the map's stage rectangle whenever it is shown in play (touch screens: with the option on it is a button, never
+// a joystick or the bomb, even while a tap there can't teleport yet)
+bool mapRectNow(RectF& r) {
+    if (!g_teleport) return false;
+    bool inGame = false;
+    if (!recompInGameplay(&inGame)) return false;
+    Value R = root(), a = V(R, "a");
+    if (!a.isObj()) return false;
+    Mat w; if (!mapMatrix(w)) return false;
+    double x0 = toNum(V(a, "minx")), x1 = toNum(V(a, "maxxx")), y0 = toNum(V(a, "miny")), y1 = toNum(V(a, "maxy"));
+    if (!(std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1))) return false;
+    double k = num(V(R, "_xscale"), 100) / 100;
+    double xs[2] = {(x0 - 12.5 - 6) * k, (x1 + 12.5 + 6) * k}, ys[2] = {(y0 - 5 - 6) * k, (y1 + 5 + 6) * k};   // (a finger's margin)
+    bool first = true;
+    for (double x : xs) for (double y : ys) {
+        double px, py; w.apply(x, y, px, py);
+        if (first) { r.x0 = r.x1 = px; r.y0 = r.y1 = py; first = false; }
+        else { r.x0 = std::min(r.x0, px); r.x1 = std::max(r.x1, px); r.y0 = std::min(r.y0, py); r.y1 = std::max(r.y1, py); }
+    }
+    return r.valid();
+}
+// ---- Quick Reset (option quick_reset): E + R held on a keyboard, ZL + ZR on a controller, or the pause button held
+// (P, the controller's Start / +, the touch screen's pause): the screen goes black over 2.5 s; let go before, nothing
+// happens; when it is black, a new run starts as the death screen's Retry starts one (a seed set with Flash Seed
+// stays, a random run and a challenge get another). The game's own R held (a restart after 1 s) is kept from
+// counting while E is held with it.
+bool g_quickReset = true;
+const uint32_t kQrTicks = 75;   // (2.5 s)
+MovieClip* g_qrClip = nullptr; uint32_t s_qrHeld = 0; bool s_qrWait = false; int s_qrOut = 0;
+bool qrInputs() {
+    const bool* k = g_player.keys;
+    return (k[69] && k[82]) || g_padQuickReset.load() || k[80];
+}
+void qrShade(double alpha) {
+    if (!g_qrClip || g_qrClip->removed || g_qrClip->parent != vm.root) {
+        g_qrClip = createEmptyMovieClip(vm.root, intern("__quickreset"), 1040000);
+        if (!g_qrClip) return;
+        int dp = 1; modui::rect(g_qrClip, dp, -3000, -3000, 9000, 9000, 0xff000000u);
+    }
+    g_qrClip->cx = CX(); g_qrClip->cx.am = (float)std::max(0.0, std::min(1.0, alpha)); g_qrClip->scriptColor = true;
+    g_qrClip->visible = alpha > 0.001;
+}
+void quickResetTick(const Value& R, const Value& a) {
+    static bool rooted = false;
+    if (!rooted) { rooted = true; gcAddRoot((GcObj**)&g_qrClip); }
+    bool inGame = false; recompInGameplay(&inGame);
+    const bool held = inGame && a.isObj() && qrInputs();
+    if (a.isObj() && g_player.keys[69] && g_player.keys[82]) S(a, "resee", Value(0.0));   // (the game's R restart: not with E)
+    if (s_qrOut > 0) { qrShade(--s_qrOut / 10.0); if (!held) s_qrWait = false; return; }   // (the new run: the black fades away)
+    if (!held) { s_qrHeld = 0; s_qrWait = false; qrShade(0); return; }
+    if (s_qrWait) return;   // (still held from the last reset: let go first)
+    s_qrHeld++;
+    qrShade((double)s_qrHeld / kQrTicks);
+    if (s_qrHeld < kQrTicks) return;
+    // black: Retry (the death screen's button: moveon, no floor, no door, newstart(true), the "reset" frame)
+    s_qrHeld = 0; s_qrWait = true; s_qrOut = 10;
+    logf("goodsaac: quick reset\n");
+    S(a, "unpause", VTRUE);   // (from the pause screen too: as its own buttons leave it)
+    callFn(a, "moveon", {});
+    S(R, "levz", VUNDEF); S(R, "door", VUNDEF);
+    callFn(a, "newstart", {VTRUE});
+    callFn(R, "gotoAndStop", {Value(mkstr("reset"))});
+}
+// ---- Discord Rich Presence (option discord): in the menus, playing a character on a floor, in a
+// challenge... in English, for the player's Discord friends, under the project's Discord application ("Isaac Recomp"),
+// with the time since the game was opened (the whole session: menus and runs alike). discord_rpc.cpp does the talking.
+bool g_discord = true; std::string g_discordApp;
+void presenceTick(const Value& R, const Value& a) {
+    static uint32_t next = 0;
+    if (g_tick < next) return;
+    next = g_tick + 30;   // (once a second is plenty: Discord is told every 15 s at most)
+    if (!g_discord || g_discordApp.empty()) { discordPresence("", false, "", "", 0); return; }
+    const std::string tag = g_game ? g_game->tag : "";
+    const std::string edition = tag == "og" ? "The Binding of Isaac" : tag == "wotl" ? "Wrath of the Lamb" : "Eternal Edition";
+    bool inGame = false; recompInGameplay(&inGame);
+    static const int64_t started = (int64_t)time(nullptr);   // (the session's start: the first call, as the game opens)
+    if (!inGame || !a.isObj()) { discordPresence(g_discordApp, true, "In the menus", edition, started); return; }
+    static const char* const kChars[] = {"Isaac", "Magdalene", "Cain", "Judas", "?" "??", "Eve", "Samson"};
+    const int sk = (int)num(V(R, "skiner"));
+    const char* mc = modCharacterName();
+    std::string who = mc ? mc : (sk >= 0 && sk < 7 ? kChars[sk] : "Isaac");
+    Value fl = V(V(R, "hud"), "chaps");
+    std::string floor = fl.t == T_STR ? toStr(fl)->s : std::string();
+    Value pd = V(V(a, "player"), "d");
+    const bool dead = pd.isObj() && pd.o->kind == OK_CLIP && ((MovieClip*)pd.o)->cur == 6;
+    static const char* const kChallenges[] = {"", "Pitch Black", "High Brow", "Head Trauma", "Darkness Falls", "The Tank", "Solar System", "Suicide King", "Cat Got Your Tongue", "Demo Man", "Cursed!"};
+    const int ch = (int)num(V(R, "chala"));
+    std::string clab = clabName();
+    std::string details, state = floor;
+    if (!clab.empty()) details = "Custom challenge: " + clab;
+    else if (ch >= 1 && ch <= 10 && tag != "og") details = std::string("Challenge: ") + kChallenges[ch];
+    if (details.empty()) details = (dead ? "Died as " : "Playing as ") + who;
+    else state = (dead ? "Died as " : "") + who + (floor.empty() ? "" : " - " + floor);
+    discordPresence(g_discordApp, true, details, state, started);
+}
+}  // namespace
+bool goodsaacMapRect(RectF& r) { return g_teleport && modActive("goodsaac") && mapRectNow(r); }
+void goodsaacTeleportDebug(const std::string& cmd) {   // tests (script "eval goodsaac ..."): at <x> <y>, tp <room>, rect
+    if (cmd.compare(0, 3, "at ") == 0) { double x = 0, y = 0; sscanf(cmd.c_str() + 3, "%lf %lf", &x, &y); logf("[goodsaac] room at %.0f,%.0f: %d (any %d) can %d\n", x, y, roomAt(x, y), roomAt(x, y, true), (int)canTeleport()); }
+    else if (cmd.compare(0, 3, "tp ") == 0) teleportTo(atoi(cmd.c_str() + 3));
+    else if (cmd.compare(0, 6, "where ") == 0) {   // where <room>: its centre on the stage
+        int e = atoi(cmd.c_str() + 6); Mat w; if (!mapMatrix(w)) { logf("[goodsaac] no map\n"); return; }
+        double k = num(V(root(), "_xscale"), 100) / 100, x, y; w.apply(((e % 10) * 25 + 15) * k, ((e / 10) * 10 + 7) * k, x, y);
+        logf("[goodsaac] room %d at %.1f %.1f\n", e, x, y);
+    }
+    else if (cmd == "rect") { RectF r; bool ok = mapRectNow(r); logf("[goodsaac] map rect %d: %.0f,%.0f-%.0f,%.0f\n", (int)ok, r.x0, r.y0, r.x1, r.y1); }
+}
 void goodsaacTick(const ModInfo& m) {
     auto on = [&](const char* k) { std::string v = m.opt(k, "1"); return !(v == "0" || v == "no" || v == "off" || v == "false"); };
     g_o.subtitles = on("subtitles"); g_o.names = on("names"); g_o.eternalHeart = on("eternal_heart");
@@ -557,6 +801,18 @@ void goodsaacTick(const ModInfo& m) {
     g_o.daddyStomps = on("daddy_stomps"); g_o.footShadow = on("foot_shadow"); g_o.momDeals = on("mom_deals"); g_o.breakfast = on("breakfast"); g_o.unlocks = on("unlocks"); g_o.xlDepths = on("xl_depths");
     g_o.forgetMeNow = on("forget_me_now"); g_o.secretsKeys = on("secrets_keys"); g_o.selectClick = on("select_click");
     g_o.startSpot = on("start_spot"); g_o.familiarShots = on("familiar_shots"); g_o.familiars = on("familiars");
+    { std::string v = m.opt("teleport", "0"); g_teleport = v == "1" || v == "yes" || v == "on" || v == "true"; }
+    if (g_teleport) {
+        static bool chained = false;
+        if (!chained) { chained = true; kLevK = intern("lev"); s_prevGuard = g_writeGuard; g_writeGuard = tpGuard; gcAddRoot((GcObj**)&s_tpFromA); }
+        g_modMouseHook3 = tpMouse;
+        g_rootGuardKeep = true;   // (_root's write guard on: our teleport's room)
+    }
+    { std::string v = m.opt("quick_reset", "1"); g_quickReset = !(v == "0" || v == "no" || v == "off" || v == "false"); }
+    { std::string v = m.opt("discord", "1"); g_discord = !(v == "0" || v == "no" || v == "off" || v == "false"); }
+    // (the project's own Discord application, "Isaac Recomp". An application ID is public - Discord shows it with the
+    // presence; only an application's secret and its bot token are private, and Rich Presence needs neither)
+    g_discordApp = "1578530066705551533";
     g_tick++;
     bool old = isOld();
     Value R = root(), a = V(R, "a");
@@ -567,6 +823,9 @@ void goodsaacTick(const ModInfo& m) {
     if (g_o.secretsKeys && !isEternal()) secretsKeysTick(R);
     if (g_o.selectClick && !isEternal()) selectClickTick(R);   // (Eternal plays it itself: it sounded twice)
     if (g_o.startSpot) startSpotTick(R);
+    if (g_teleport) teleportTick(R, a);
+    if (g_quickReset) quickResetTick(R, a); else if (g_qrClip && g_qrClip->visible) qrShade(0);
+    presenceTick(R, a);
     if (!a.isObj()) return;
     if (g_o.lastWill) lastWillTick(R, a);
     if (g_o.shopPills && !isOg()) shopPillsTick(R, a);

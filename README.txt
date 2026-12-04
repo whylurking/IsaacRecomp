@@ -121,7 +121,10 @@ Included:
   GenesisConsole      a console to type commands during a run, like Rebirth's: give
   (genesis)           items, spawn enemies, bosses, pickups, trinkets and cards, change
                       your stats, hearts and pickups, god mode, open every door, go to
-                      any room or floor... Open it with the key above Tab, the
+                      any room or floor, turn the other mods on or off and change
+                      their options for the session ("mod")... Hearts, soul hearts,
+                      coins, bombs and keys up to 999; every command has short
+                      forms (dmg, tear, coin...). Open it with the key above Tab, the
                       controller's Back / Minus button or a three-finger tap; the game
                       pauses while it is open. Type "help" for the commands; all of
                       them are explained in tools/genesis_wiki.html.
@@ -158,8 +161,10 @@ Included:
                       stats it changes (green up, red down) and what it does. The stat changes are the
                       game's own, measured in each version (for Isaac with nothing
                       else: some items stack differently). Options: range = 0.5-4
-                      tiles (1: next to it), opacity = 30-100. Both only read the
-                      game: runs play the same with them on.
+                      tiles (1: next to it), opacity = 30-100, collection = 1/0 (in
+                      the collection, a note under the picture of the item you
+                      point at says what it does). Both only read the game: runs
+                      play the same with them on.
   BaseTime (basetime) speedrun timers, left of the map (with Hyper Zoom, at the room's
                       bottom left): the game time (mm:ss, while you can move: it stops
                       while paused, in cutscenes and while loading) and below it the
@@ -190,8 +195,54 @@ Included:
                       half the enemies turned round - what came for you keeps away
                       and the other way round - and the others going for each
                       other). Kept in saves/thegone_<game>.txt. Option buffed = 1:
-                      x1.2 damage, Negative Isaac to start with (once unlocked) and a
-                      random trinket for each boss beaten (original game: a card).
+                      x1.2 damage (items' changes too), Negative Isaac to start with
+                      and as one card in five (once unlocked), and a random trinket
+                      for each boss beaten (original game: a card).
+  Bumba (bumba)       a new character, a bum who shoots coins (Wrath of the Lamb and
+                      Eternal Edition: the original game has no Bum Friend, dimes or
+                      ???). One more place on the character select screen (after The
+                      Gone's), with his own card. A round head with a pink bow on a
+                      small body, his head turning where he shoots: Isaac's stats with slower tears, more damage, a
+                      lower shot speed, less range and a little more speed; no D6;
+                      one red heart and two soul hearts (no black hearts in the Flash
+                      games); 5 coins, no bombs, no keys. No beggars in his runs.
+                      He shoots coins: they start slowly and speed up, wobbling.
+                      Each coin is a penny (most often), a nickel or a dime (the
+                      rarest), among those he can pay for, paid with its value:
+                      penny x2.2 damage and a quicker next shot, nickel x3.6, dime
+                      x5 and a slower next shot. Every tear of a shot (Inner Eye's
+                      three, Mom's Eye's...) is a coin paid on its own; once he
+                      can't pay, the rest are dry tears. Each coin drops a coin
+                      again, once: where it lands if it misses, near the enemy it
+                      hurts, or where the enemy died if it kills (there maybe a
+                      better coin), always where he can reach it (out of enemies'
+                      touch). Those coins go after 10 s (blinking from 5 s), or
+                      when he leaves the room. A floor's first room: a dime (under
+                      20 coins), a nickel (20 to 40) or half the time a penny
+                      (more); it stays. Its boss room: three nickels (under 25
+                      coins), one (25 to 50) or a penny (1 in 8 a dime; more); those
+                      go after a while. While coins are shot (him, or Penny Shot)
+                      treasure rooms' items cost 25 cents and the shop's prices are
+                      x5. Out of coins: dry tears (the spectral tears' look), less
+                      damage, much less range, a little more shot speed. A charged
+                      shot (Brimstone, Chocolate Milk) fully charged: his sad face.
+                      Dying, he digs himself into the floor. His own pictures in the
+                      boss intro ("Bumba VS ...") and the floor transition (The Gone
+                      too).
+                      Mom's Contact freezes half as often with his coins.
+                      Tear items work on the coins; what replaces the tears
+                      (Brimstone, Technology, Dr. Fetus, Mom's Knife) replaces them.
+                      Locked at first: hold 99 coins at once in any run. With him,
+                      Mom makes him start with Mom's Contact, Isaac unlocks Bumba
+                      Friend (a small Bumba with a pink bow that shoots coins with
+                      you; you pay one of his shots in two), Satan unlocks Piggy Bomb
+                      (active, 6 charges: a piggy bank bomb charges at the nearest
+                      enemy and explodes like a Mr. Mega bomb, 1 to 6 coins) and ???
+                      unlocks Penny Shot (+10 coins and coin shots for anyone; Bumba:
+                      +25 coins and up to two soul hearts). Piggy Bomb and Bumba
+                      Friend join the treasure rooms, Penny Shot the devil rooms
+                      (one heart) and secret rooms; all three the collection. Kept in
+                      saves/bumba_<game>.txt.
   RainbowVision       colours for colour-blind players: the whole picture is
   (rainbowvision)     recoloured so colours you can't tell apart look different
                       (hearts, pills, enemies). Option type = deuteranopia (green-
@@ -244,6 +295,23 @@ Included:
                       - familiars (an improvement, as in Rebirth): no limit to the
                         babies that follow you; every baby item has its baby (the
                         game has three at most, two in the original).
+                      - teleport (an option off by default, as Rebirth's map):
+                        Teleport to Room. In a room with no enemies left (its
+                        doors open), click or tap a room of the map you already
+                        visited on this floor: you teleport there, coming in by
+                        the door you last went through. With WideSaac's Hyper
+                        Zoom, on Minimap+ (M / L3 / four fingers) too.
+                      - discord (on): Discord Rich Presence (Windows, Linux,
+                        macOS, with Discord running): your Discord friends see
+                        what you play - in the menus, playing a character on a
+                        floor, in a challenge - in English, as playing "Isaac
+                        Recomp" (nothing to set up), with the time since the
+                        game was opened.
+                      - quick_reset (on): Quick Reset. Hold E + R (keyboard),
+                        ZL + ZR (controller) or the pause button: the screen goes
+                        black over 2.5 s and a new run starts, as Retry after
+                        dying (a seed set with Flash Seed stays; random runs and
+                        challenges get another). Let go before: nothing happens.
 
   Continuum           leave a run and carry on with it later, as Rebirth's
   (continuum)         "Continue". On the pause screen, "Exit to main menu" asks
@@ -301,6 +369,24 @@ Included:
                       goal's mark is shown small in the HUD band, top left (with Hyper
                       Zoom, in the top left corner). Options: note, challenge_goal (1 /
                       0). Kept in saves/marksman_<game>.txt. It only reads the game.
+  Flash Seed          seeds, as in Rebirth: every run has one (eight letters and
+  (flashseed)         digits), on a note of the pause screen. On the character select
+                      a new note above "Who am I?" says how to choose one: the
+                      controller's left face button (square / X / Y) when one is
+                      connected, TAP on a touch screen, else E (or a click). Type it
+                      (PC), use the console's keyboard (Switch: Y opens it again, X
+                      clears), or the arrows above and below each character (touch,
+                      controllers: down A..Z then 0..9, up the other way); OK / Enter
+                      / A, Back / Esc / B. A chosen seed is written in red; the runs
+                      started from that character select play it (Retry and R held
+                      too) until you go back to the menu. The seed makes the floors,
+                      what each room holds and the starting items; inside a room the
+                      game's chance plays as always, and later floors match while
+                      the run goes the same way (the game also looks at things like
+                      your health when it makes a floor). A chosen seed's run is a
+                      run apart: no unlocks, secrets, statistics, marks or records,
+                      the save is as it was, Continuum doesn't save it. No seeds in
+                      challenges (the game's and Challenge Lab's). No options.
 
 THE isaac.ini FILE
 ------------------
@@ -309,6 +395,9 @@ Created automatically next to the executable the first time you run it.
   vsync = 1           vertical sync
   width/height        window size in windowed mode
   volume = 100        master volume (0-100)
+  audio_driver =      (Android) the audio back end: aaudio or opensles. Empty: AAudio,
+                      and OpenSL ES takes over by itself if AAudio can't keep up with
+                      the output (some Bluetooth headphones: no sound, the game slow).
   smooth = 1          interpolation at the refresh rate (0 = original 30 fps)
   filters = 1         blur effects in cutscenes
   cache_mb = 768      maximum video memory for rasterized textures
@@ -416,6 +505,101 @@ starts, the saves found there are copied to the "saves" folder (the old ones are
 The same folder also holds preload.txt / preload_og.txt / preload_eternal.txt
 (graphics learned on this machine), screenshots and performance.txt.
 Saves from the Flash game can be converted with tools/save_converter.html (see above).
+
+CHANGES IN VERSION 18 (v1.8.0 public release numbering)
+--------------------------------------------------------
+- New mod: Bumba (Wrath of the Lamb and Eternal Edition), a new character to unlock (hold
+  99 coins at once): a bum who shoots coins - heavy, slower shots that speed up as they
+  fly; one in two costs a coin (1 in 20 a nickel, 1 in 100 a dime), and the shop costs
+  five times as much; out of coins, dry tears; half of the coins' kills drop a coin. He starts with one red heart, two soul hearts and 25 coins, and no beggars
+  appear in his runs. Beating Mom with him makes him start with Mom's Contact; Isaac,
+  Satan and ??? unlock three new items, each with its own card: Bumba Friend (a small
+  Bumba with a pink bow who shoots free coins), Piggy Bomb (active: a piggy bank bomb
+  that charges at the nearest enemy and explodes into coins) and Penny Shot (coins and
+  coin shots for anyone). With The Gone's mod on too, both are on the character select.
+- GenesisConsole (mod 1.1): hearts, soul hearts, coins, bombs and keys up to 999 (the
+  console keeps what the game would bring back to 12 / 99; the HUD shows it), wider stat
+  ranges (tears up to 30, damage up to 999...), short forms for every command (dmg, tear,
+  coin, bomb, key, ss, spd...), "spawn 3 pennies", items past 99 spawned on a pedestal, and
+  a new command, "mod": turn the other mods on or off and change their options for the
+  session. "stage" in the original game: the floor's name was the last one's.
+- Itemnomicon (mod 1.5): a new option, collection (on by default): in the collection, the
+  item you point at gets a note under its picture saying what it does.
+- Collection: the mods' items (The Gone's, Bumba's) are grey drawings on the page, as the
+  game's own, and in colour in the large picture when pointed at.
+- The Gone and Bumba: a Retry gave their starting items with the pickup pose and jingle;
+  they are given quietly now, as the game's own. Bumba: the D6 could show in the pause
+  screen's item list after a Retry. Negative Isaac's shield could turn on in the first
+  room of the next run (with any character) when a run ended holding the card.
+- Bumba: balanced (less damage, half of the shots paid, half of the kills paying, Mom's
+  Contact half as often), larger and standing on his shadow, the pink bow on him too (and
+  on his portrait, in its grey), no mound when he dies, Bumba Friend drawn behind the player
+  when above him; his portrait's lines and both mod characters' LOCKED as the others'.
+- Bumba, last touches: his own look (a round head with a thick outline, a tilted pink bow,
+  a smile, a small body), his head turning where he shoots and his body where he walks, as
+  the game's characters; Bumba Friend has the same look. His feet on his shadow, as the
+  others. Coins hit 30% harder (Penny Shot too). His portrait's bow drawn with the
+  portrait's own lines. Piggy Bomb's new picture. In the collection, The Gone's and
+  Bumba's items no longer turn red when pointed at, and the mouse shows the hand.
+- Bumba's coins, last version: each shot a penny, a nickel or a dime at random, paid in
+  full (x2.2 / x3.6 / x5 damage; a penny quicker, a dime slower); every shot drops its coin
+  again, once (near what it hit, or where it landed), and those coins go after 12 s
+  (blinking from 8 s) or when you leave the room; a dime in each floor's first room (once: Continuum
+  doesn't give it again), two or three nickels in its boss room; treasure rooms' items cost
+  25 cents. Every coin shot drops one coin: where it landed, near the enemy it hurt, or
+  where the enemy it killed died (that one maybe better). He starts with 5 coins. Bumba Friend shoots a little faster and harder, the
+  same kinds of coins, paid by you one time in two. In the pools once unlocked: Penny Shot
+  in devil rooms (one heart, three soul hearts for ???) and secret rooms; Piggy Bomb and
+  Bumba Friend in treasure rooms.
+- Closing 1.8.0: The Gone and Bumba have their own pictures (the mod author's art) in the
+  boss intro ("The Gone VS Monstro": lying in the puddle, and the name) and in the floor
+  transition (lying, dreaming). Coin shots: every tear of a shot is a coin paid on its
+  own (Inner Eye, 20/20, Mom's Eye...), dry tears once there is nothing to pay with;
+  pennies most often, dimes the rarest (70 / 22 / 8 among those he can pay for); dropped
+  coins go after 10 s (blinking from 5 s) and always lie where he can reach them (out of
+  the enemies' touch: Gurdy's coins fell inside him). Bumba starts with 5 coins; fully
+  charged Brimstone / Chocolate Milk shows his sad face. Floor coins by his coins: first
+  room a dime (under 20), a nickel (20-40) or a penny half the time (more); boss room three
+  nickels (under 25), one (25-50) or a penny, 1 in 8 a dime (more). Character select: The
+  Gone's and Bumba's own drawings on the ring (and locked ones), their names and items on
+  their cards (Bumba's shows Penny Shot); the stats are still the game's icons and tallies.
+- Good Saac (mod 1.6): Quick Reset (quick_reset = 1): hold E + R, ZL + ZR or the pause
+  button: the screen goes black over 2.5 s and a new run starts, as Retry after dying
+  (let go before: nothing happens). Teleport to Room on touch screens: a tap on the map
+  could leave Isaac shooting on his own (the game saw the press but not the release); a
+  press on the map is now the map's until it is let go.
+- Good Saac (mod 1.7): Discord Rich Presence (discord = 1, as "Isaac Recomp"): what you
+  play, shown to your Discord friends in English.
+- GenesisConsole: "charge always" keeps the active item charged; "charge normal" stops it.
+- Bumba with Technology or Brimstone: the laser / the beam was invisible (hidden with Isaac's
+  head under Bumba's drawing). They show now; coins keep their metal under any tear tint.
+- Good Saac (mod 1.5): a new option, Teleport to Room (teleport = 1, off by default): in a
+  room with no enemies left, a click or tap on a room of the map already visited on this
+  floor teleports there; you come in by the door you last went through. WideSaac's
+  Minimap+ can be clicked / tapped too. All three games.
+- The Gone: in a devil room, an active item taken while he held another one didn't count
+  as his one deal: the room's other deals stayed (and could be taken too). They go now.
+- Android, Bluetooth headphones: no sound and the game very slow with some of them
+  (issue #55). The low-latency settings are only used when the output has them, a failing
+  output stream is no longer re-opened as fast as the audio thread can go, and if AAudio
+  still can't keep up, OpenSL ES takes over by itself (isaac.ini audio_driver chooses).
+- Flash Seed: the same seed gave two different floors, every other time, after going
+  back to the menu ("Yes" to "Are you sure you want me to die?") and starting again. Fixed.
+- Good Saac, Teleport to Room, touch screens: the map is a button for the whole time it
+  is shown in play (not only while you can teleport): a finger there no longer moves you
+  or drops a bomb.
+- Character select (Eternal Edition), controller: turning hard mode on or off keeps the
+  selection on the hard mode note instead of going back to Select!.
+- The Gone (mod 1.6), Buffed: one card in five that turns up anywhere is Negative Isaac
+  (once unlocked). The x1.2 damage was already on all of it (what items add or take away
+  too): checked, e.g. 3.5 -> 4.2.
+- New mod: Flash Seed (all three games, no options). Every run has a seed, shown on a
+  note of the pause screen (red when it was chosen). On the character select, a new note
+  above "Who am I?" ("<button> TO SEED", "TAP TO SEED" or "E TO SEED", by what you play
+  with) opens a note to write one on: typed on PC, the console's keyboard on Switch,
+  arrows above and below each character on touch screens and controllers. Runs with a
+  chosen seed (Retry too) make the same floors, rooms and starting items, and are runs
+  apart: nothing they do is kept. Not in challenges. Continuum keeps a saved run's seed.
 
 CHANGES IN VERSION 17 (v1.7.0 public release numbering)
 --------------------------------------------------------

@@ -25,7 +25,7 @@ static bool validId(const std::string& s) {
     for (char c : s) if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
     return true;
 }
-static const char* kEngines[] = {"staton", "genesis", "widesaac", "pilllog", "itemnomicon", "basetime", "thegone", "rainbow", "goodsaac", "continuum", "challengelab", "marksman"};   // the built-in engines (mods.h)
+static const char* kEngines[] = {"staton", "genesis", "widesaac", "pilllog", "itemnomicon", "basetime", "thegone", "rainbow", "goodsaac", "continuum", "challengelab", "marksman", "flashseed", "bumba"};   // the built-in engines (mods.h)
 
 static bool parseMod(const std::string& path, const std::string& file, ModInfo& m) {
     FILE* f = platformFopen(path, "rb"); if (!f) return false;
@@ -259,6 +259,14 @@ void modsInit(const std::string& dir, const std::string& enabledList) {
     }
 }
 const std::vector<ModInfo>& modsAll() { return g_mods; }
+ModInfo* modFind(const std::string& q) {
+    auto norm = [](const std::string& x) { std::string o; for (char c : x) if (isalnum((unsigned char)c)) o += (char)tolower((unsigned char)c); return o; };
+    std::string k = norm(q);
+    for (auto& m : g_mods) if (norm(m.id) == k || norm(m.name) == k) return &m;
+    ModInfo* one = nullptr; int n = 0;
+    for (auto& m : g_mods) if (!k.empty() && (norm(m.id).compare(0, k.size(), k) == 0 || norm(m.name).compare(0, k.size(), k) == 0)) { one = &m; n++; }
+    return n == 1 ? one : nullptr;
+}
 const ModInfo* modActive(const char* engine) {
     for (auto& m : g_mods) if (m.enabled && m.engine == engine) return &m;
     return nullptr;
@@ -267,8 +275,9 @@ const ModInfo* modActive(const char* engine) {
 // (a new clip with each room) while a mod needs to know (BaseTime, The Gone)
 static uint32_t s_runSerial = 0;
 static Function* s_nsWrap = nullptr; static Function* s_nsOrig = nullptr;
+void (*g_runStartHook)() = nullptr;   // (Flash Seed: before the game starts the run again - Retry, R held)
 static Value wNewstart(Act& ac, Value thisv, int argc, Value* argv) {
-    if (argc > 0 && truthy(argv[0])) s_runSerial++;
+    if (argc > 0 && truthy(argv[0])) { s_runSerial++; if (g_runStartHook) g_runStartHook(); }
     return s_nsOrig ? callValue(ac, Value((Object*)s_nsOrig), thisv, argc, argv) : VUNDEF;
 }
 static void hookNewstart() {
@@ -300,7 +309,7 @@ static void hideUnplacedTears() {
 }
 
 void modsTick() {
-    { bool want = false; for (auto& m : g_mods) want |= m.enabled && (m.engine == "basetime" || m.engine == "thegone" || m.engine == "challengelab"); if (want) hookNewstart(); }
+    { bool want = false; for (auto& m : g_mods) want |= m.enabled && (m.engine == "basetime" || m.engine == "thegone" || m.engine == "challengelab" || m.engine == "flashseed" || m.engine == "bumba"); if (want) hookNewstart(); }
     g_snapOv.clear();   // (each mod adds its snapshot-only changes again every tick)
     hideUnplacedTears();
     static const bool prof = getenv("ISAAC_MODPROF") != nullptr;   // (testing: time spent in each mod, at exit)
@@ -327,6 +336,8 @@ void modsTick() {
         else if (m.engine == "continuum") continuumTick(m);
         else if (m.engine == "challengelab") challengelabTick(m);
         else if (m.engine == "marksman") marksmanTick(m);
+        else if (m.engine == "flashseed") flashseedTick(m);
+        else if (m.engine == "bumba") bumbaTick(m);
     }
 }
 // ---- wrapping the game's functions (mod_hook.h)

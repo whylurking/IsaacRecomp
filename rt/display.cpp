@@ -1131,9 +1131,12 @@ bool touchAnyButton() {
 bool (*g_buttonReleaseHook)(ButtonObj* b) = nullptr;   // (a mod: Continuum's "No")
 bool (*g_modMouseHook)(double x, double y, int type) = nullptr;   // (a mod's own clickable things: Challenge Lab's list)
 bool (*g_modHandHook)(double x, double y) = nullptr;   // (menuui.cpp: the hand cursor over those too)
+bool (*g_modMouseHook2)(double x, double y, int type) = nullptr;   // (a second mod's: Flash Seed's notes - first)
+bool (*g_modHandHook2)(double x, double y) = nullptr;
+bool (*g_modMouseHook3)(double x, double y, int type) = nullptr;   // (a third: Good Saac's map, during a run)
 void mouseEvent(double x, double y, int type) {
     g_player.mouseX = x; g_player.mouseY = y;
-    if (type != 0 && g_modMouseHook && g_modMouseHook(x, y, type)) {   // (taken: no button under it gets it)
+    if (type != 0 && ((g_modMouseHook2 && g_modMouseHook2(x, y, type)) || (g_modMouseHook && g_modMouseHook(x, y, type)) || (g_modMouseHook3 && g_modMouseHook3(x, y, type)))) {   // (taken: no button under it gets it)
         g_player.mouseDown = type == 1;
         if (type == 2) g_player.pressButton = nullptr;
         return;

@@ -22,28 +22,46 @@ enum { U_GONE, U_CARD, U_SHARD, U_MIRROR, U_NOTHING, U_N };
 const char* kUKey[U_N] = {"the_gone", "negative_isaac", "void_shard", "black_mirror", "nothing"};
 const char* kUName[U_N] = {"THE GONE", "NEGATIVE ISAAC", "THE VOID SHARD", "BLACK MIRROR", "NOTHING"};
 const char* kUSub[U_N] = {"ONE HIT AND HE IS DONE", "A DARK CARD APPEARS", "SOLD BY THE DEVIL", "IT IS NOT YOU", "IT DOES NOTHING"};
-const int kItemId[3] = {230, 231, 232};             // The Void Shard, Black Mirror, Nothing
-const int kItemUnl[3] = {U_SHARD, U_MIRROR, U_NOTHING};
-const char* kItemName[3] = {"The Void Shard", "Black Mirror", "Nothing"};
-const char* kItemSub[3] = {"Shots slip through you", "SPACE to use", "..."};
+// Bumba's (mod_bumba.inc): himself, Mom's Contact to start with, and his three items
+enum { B_BUMBA, B_CONTACT, B_FRIEND, B_PIGGY, B_PENNY, B_N };
+const char* kBKey[B_N] = {"bumba", "moms_contact", "bumba_friend", "piggy_bomb", "penny_shot"};
+const char* kBName[B_N] = {"BUMBA", "MOMS CONTACT", "BUMBA FRIEND", "PIGGY BOMB", "PENNY SHOT"};
+const char* kBSub[B_N] = {"MONEY TALKS", "BUMBA SEES BETTER", "YOUR FINANCIAL FRIEND", "PROFIT GOES BOOM", "KEEP AN EYE ON PROFITS"};
+// the mods' items, numbered past the game's: 0-2 The Gone's, 3-5 Bumba's
+const int kNItems = 6;
+const int kItemId[kNItems] = {230, 231, 232, 233, 234, 235};   // The Void Shard, Black Mirror, Nothing; Piggy Bomb, Penny Shot, Bumba Friend
+const int kItemSet[kNItems] = {0, 0, 0, 1, 1, 1};               // whose (the unlock sets below)
+const int kItemUnl[kNItems] = {U_SHARD, U_MIRROR, U_NOTHING, B_PIGGY, B_PENNY, B_FRIEND};
+const char* kItemName[kNItems] = {"The Void Shard", "Black Mirror", "Nothing", "Piggy Bomb", "Penny Shot", "Bumba Friend"};
+const char* kItemSub[kNItems] = {"Shots slip through you", "SPACE to use", "...", "Profit explosion", "Keep the eye on the profits", "Your financial friend"};
 const int kMirrorShort = 231 - 40;                  // the game's active-item number (itn: 40 past 54)
+const int kPiggyShort = 233 - 40;
 const int kCardCol = 120;
-const int kSecret0 = 150;
-inline int itemIndex(double it) { for (int k = 0; k < 3; k++) if (it == kItemId[k]) return k; return -1; }
+const int kSecret0 = 150;                           // The Gone's unlock cards 150-154, Bumba's 155-159
+const int kBSecret0 = 155;
+inline int itemIndex(double it) { for (int k = 0; k < kNItems; k++) if (it == kItemId[k]) return k; return -1; }
+inline int itemShort(int k) { return k == 1 ? kMirrorShort : k == 3 ? kPiggyShort : -1; }   // (the active ones)
+inline int itemCharges(int k) { return k == 1 ? 3 : k == 3 ? 6 : 0; }
+bool bumbaAvail();   // mod_bumba.inc: Bumba's mod is on, in a game that has what he needs
+bool itemAvail(int k) { return kItemSet[k] == 0 ? modActive("thegone") != nullptr : bumbaAvail(); }
 
-// ---- saved state
-struct UnlState { bool saved[U_N] = {}, session[U_N] = {}, coll[3] = {}, collSession[3] = {}; bool loaded = false; std::string game; };
-UnlState g_u;
-std::string unlFile() { return g_modsSaveDir + "thegone_" + game() + ".txt"; }
-void unlLoad() {
-    if (g_u.loaded && g_u.game == game()) return;
-    bool sess[U_N], csess[3];
-    for (int i = 0; i < U_N; i++) sess[i] = g_u.game == game() && g_u.session[i];
-    for (int j = 0; j < 3; j++) csess[j] = g_u.game == game() && g_u.collSession[j];
-    g_u = UnlState(); g_u.loaded = true; g_u.game = game();
-    for (int i = 0; i < U_N; i++) g_u.session[i] = sess[i];
-    for (int j = 0; j < 3; j++) g_u.collSession[j] = csess[j];
-    FILE* f = platformFopen(unlFile(), "rb");
+// ---- saved state: one set of unlocks per character (saves/thegone_<game>.txt, saves/bumba_<game>.txt)
+struct UnlState { bool saved[8] = {}, session[8] = {}, coll[3] = {}, collSession[3] = {}; bool loaded = false; std::string game; };
+struct USet { const char* file; const char* title; int n; const char* const* keys; const int items[3]; int secret0; };
+const USet kSets[2] = {{"thegone_", "The Gone", U_N, kUKey, {0, 1, 2}, kSecret0}, {"bumba_", "Bumba", B_N, kBKey, {3, 4, 5}, kBSecret0}};
+UnlState g_us[2];
+UnlState& g_u = g_us[0];
+std::string unlFile(int set) { return g_modsSaveDir + kSets[set].file + game() + ".txt"; }
+void unlLoad(int set = 0) {
+    UnlState& u = g_us[set]; const USet& S0 = kSets[set];
+    if (u.loaded && u.game == game()) return;
+    bool sess[8], csess[3];
+    for (int i = 0; i < S0.n; i++) sess[i] = u.game == game() && u.session[i];
+    for (int j = 0; j < 3; j++) csess[j] = u.game == game() && u.collSession[j];
+    u = UnlState(); u.loaded = true; u.game = game();
+    for (int i = 0; i < S0.n; i++) u.session[i] = sess[i];
+    for (int j = 0; j < 3; j++) u.collSession[j] = csess[j];
+    FILE* f = platformFopen(unlFile(set), "rb");
     if (!f) return;
     char buf[256];
     while (fgets(buf, sizeof buf, f)) {
@@ -51,32 +69,39 @@ void unlLoad() {
         if (l.empty() || l[0] == ';' || eq == std::string::npos) continue;
         std::string k = l.substr(0, eq); while (!k.empty() && k.back() == ' ') k.pop_back();
         bool v = atoi(l.c_str() + eq + 1) != 0;
-        for (int i = 0; i < U_N; i++) if (k == kUKey[i]) g_u.saved[i] = v;
-        for (int j = 0; j < 3; j++) if (k == std::string("collected_") + kUKey[kItemUnl[j]]) g_u.coll[j] = v;
+        for (int i = 0; i < S0.n; i++) if (k == S0.keys[i]) u.saved[i] = v;
+        for (int j = 0; j < 3; j++) if (k == std::string("collected_") + S0.keys[kItemUnl[S0.items[j]]]) u.coll[j] = v;
     }
     fclose(f);
 }
-void unlSave() {
+void unlSave(int set = 0) {
     if (g_saveLocked) return;   // (GenesisConsole: nothing is saved)
-    std::string tmp = unlFile() + ".tmp";
+    UnlState& u = g_us[set]; const USet& S0 = kSets[set];
+    std::string tmp = unlFile(set) + ".tmp";
     FILE* f = platformFopen(tmp, "wb");
     if (!f) return;
-    fprintf(f, "; The Gone (mod): what is unlocked in this game. 1 = unlocked / collected\n");
-    for (int i = 0; i < U_N; i++) fprintf(f, "%s = %d\n", kUKey[i], g_u.saved[i] ? 1 : 0);
-    for (int j = 0; j < 3; j++) fprintf(f, "collected_%s = %d\n", kUKey[kItemUnl[j]], g_u.coll[j] ? 1 : 0);
+    fprintf(f, "; %s (mod): what is unlocked in this game. 1 = unlocked / collected\n", S0.title);
+    for (int i = 0; i < S0.n; i++) fprintf(f, "%s = %d\n", S0.keys[i], u.saved[i] ? 1 : 0);
+    for (int j = 0; j < 3; j++) fprintf(f, "collected_%s = %d\n", S0.keys[kItemUnl[S0.items[j]]], u.coll[j] ? 1 : 0);
     bool ok = fclose(f) == 0;
-    if (ok) platformReplaceFile(tmp, unlFile());
+    if (ok) platformReplaceFile(tmp, unlFile(set));
 }
 // (a Challenge Lab run: everything as unlocked, in The Gone's pools too)
-bool unlocked(int i) { unlLoad(); return g_u.saved[i] || g_u.session[i] || clabRunActive(); }
-bool collected(int k) { unlLoad(); return g_u.coll[k] || g_u.collSession[k]; }   // (in the collection)
-std::vector<int> g_popups;   // unlock cards waiting to be shown
-void unlock(int i) {
-    if (unlocked(i) || g_saveLocked) return;
-    g_u.saved[i] = true; unlSave();
-    g_popups.push_back(i);
-    logf("thegone: unlocked %s\n", kUKey[i]);
+bool unlockedIn(int set, int i) { unlLoad(set); return g_us[set].saved[i] || g_us[set].session[i] || (set == 0 && clabRunActive()); }
+bool unlocked(int i) { return unlockedIn(0, i); }
+bool bunlocked(int i) { return unlockedIn(1, i); }
+bool itemUnlocked(int k) { return unlockedIn(kItemSet[k], kItemUnl[k]); }
+bool collected(int k) { int s = kItemSet[k]; unlLoad(s); return g_us[s].coll[k % 3] || g_us[s].collSession[k % 3]; }   // (in the collection)
+void setCollected(int k) { int s = kItemSet[k]; unlLoad(s); if (!g_us[s].coll[k % 3]) { g_us[s].coll[k % 3] = true; unlSave(s); } }
+std::vector<int> g_popups;   // unlock cards waiting to be shown (their secret numbers)
+void unlockIn(int set, int i) {
+    if (unlockedIn(set, i) || g_saveLocked || seedRunApart()) return;
+    g_us[set].saved[i] = true; unlSave(set);
+    g_popups.push_back(kSets[set].secret0 + i);
+    logf("%s: unlocked %s\n", set ? "bumba" : "thegone", kSets[set].keys[i]);
 }
+void unlock(int i) { unlockIn(0, i); }
+void bunlock(int i) { unlockIn(1, i); }
 
 // ---- own random numbers (the game's stay as they would be)
 uint32_t g_rng = 0x2545F491u;
@@ -192,12 +217,61 @@ void unhold(DisplayObject* d) {
 // an item's picture, in the coordinates of the sprite `spriteId` (sized and placed like its item 5, My Reflection)
 // sketch: the grey drawings of the collection, the pause screen's list and the death diary (another sprite than the
 // pedestals' coloured one)
+// ---- a picture "decoloured": the collection's grid shows the mods' items as the game's grey version of their
+// coloured picture (the large one, when pointed at, in colour). Every shape and sprite under it is copied once with
+// its colours turned to grey (luminance, a little softened), the clips' colour transforms too.
+std::map<uint16_t, uint16_t> g_greyIds;
+uint32_t greyArgb(uint32_t c) {
+    double l = 0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255);
+    int g = (int)std::lround(l * 0.55 + 98);   // the game's sheet: soft greys, never black
+    g = std::max(0, std::min(255, g));
+    return (c & 0xff000000u) | (uint32_t)g << 16 | (uint32_t)g << 8 | (uint32_t)g;
+}
+CX greyCx(const CX& c) {
+    CX g = c; float m = (c.rm * 0.3f + c.gm * 0.59f + c.bm * 0.11f), a = (c.ra * 0.3f + c.ga * 0.59f + c.ba * 0.11f);
+    if (m < 0) { m = 1; a = 0; }   // an inverting transform (the Black Mirror): the grey copy keeps its own tones
+    g.rm = g.gm = g.bm = m; g.ra = g.ga = g.ba = a; return g;
+}
+// a copy of a shape or sprite (and everything under it) with its colours mapped by f (cx: the clips' colour
+// transforms too); cached per id in `cache`
+uint16_t mapClone(uint16_t id, uint32_t (*f)(uint32_t), CX (*fcx)(const CX&), std::map<uint16_t, uint16_t>& cache) {
+    auto it = cache.find(id); if (it != cache.end()) return it->second;
+    CharDef* c = g_movie.get(id);
+    uint16_t out = id;
+    if (c && c->type == CH_SHAPE) {
+        ShapeDef* sd = (ShapeDef*)c; shapeEnsure(sd);
+        auto* n = new ShapeDef(); n->type = CH_SHAPE; n->bounds = sd->bounds; n->layers = sd->layers;
+        for (auto& L : n->layers) {
+            for (auto& fl : L.fills) { fl.argb = f(fl.argb); for (auto& st : fl.stops) st.argb = f(st.argb); }
+            for (auto& l : L.lines) { l.argb = f(l.argb); l.fill.argb = f(l.fill.argb); for (auto& st : l.fill.stops) st.argb = f(st.argb); }
+        }
+        out = synthAddChar(n);
+    } else if (c && c->type == CH_SPRITE) {
+        SpriteDef* sp = (SpriteDef*)c; spriteEnsure(sp);
+        auto* n = new SpriteDef(); n->type = CH_SPRITE; n->nframes = sp->nframes; n->frames = sp->frames; n->places = sp->places; n->labels = sp->labels;
+        for (auto& fr : n->frames) fr.erase(std::remove_if(fr.begin(), fr.end(), [](const FrameCmd& fc) { return fc.kind == FrameCmd::ACTION || fc.kind == FrameCmd::SOUND; }), fr.end());
+        cache[id] = id;   // (a sprite inside itself: no endless copy)
+        for (auto& pc : n->places) { if (pc.hasId) pc.id = mapClone(pc.id, f, fcx, cache); if (pc.hasCx && fcx) pc.cx = fcx(pc.cx); }
+        out = synthAddChar(n);
+    }
+    cache[id] = out;
+    return out;
+}
+uint16_t greyClone(uint16_t id) { return mapClone(id, greyArgb, greyCx, g_greyIds); }
+void greyify(DisplayObject* o) {
+    if (!o) return;
+    if (o->kind == OK_SHAPE) { uint16_t g = greyClone(o->charId); if (g != o->charId) { o->charId = g; ((ShapeObj*)o)->def = g_movie.get(g); } }
+    o->cx = greyCx(o->cx);
+    if (o->kind == OK_CLIP) for (DisplayObject* k : ((MovieClip*)o)->kids) greyify(k);
+}
+void bumbaItemArt(int k, MovieClip* c, double cx, double cy, double size, bool sketch);   // mod_bumba.inc
 DisplayObject* itemArt(int k, uint16_t spriteId, bool sketch) {
     if (k == 2) return nullptr;   // Nothing: no picture at all
     MovieClip* c = newArt();
     RectF ref; double cx = 0, cy = 0, size = 32;
     if (spriteId && frameBounds(spriteId, 5, ref)) { cx = (ref.x0 + ref.x1) / 2; cy = (ref.y0 + ref.y1) / 2; size = std::max(ref.x1 - ref.x0, ref.y1 - ref.y0); }
-    if (k == 0) synthPut(c, shardShape(size * (sketch ? 0.85 : 0.95), sketch, 0xff58534fu), 1, cx, cy);
+    if (k >= 3) bumbaItemArt(k, c, cx, cy, size, sketch);
+    else if (k == 0) synthPut(c, shardShape(size * (sketch ? 0.85 : 0.95), sketch, 0xff58534fu), 1, cx, cy);
     else if (spriteId) {   // Black Mirror: My Reflection, in negative (as a sketch: drawn darker, a dark mirror)
         DisplayObject* m = synthPut(c, spriteId, 1, 0, 0);
         if (m && m->kind == OK_CLIP) { gotoFrame((MovieClip*)m, 5, true); }
@@ -300,7 +374,12 @@ uint16_t quoteShape(double x, double y, double k, uint32_t ink) {   // a pair of
     }
     return partsShape(p);
 }
-DisplayObject* secretArt(int u, uint16_t spriteId) {
+void bumbaSecretPic(int u, MovieClip* c, int& dp, double cx, double cy, double ph, uint32_t ink);   // mod_bumba.inc
+DisplayObject* secretArt(int sid, uint16_t spriteId) {
+    const bool bset = sid >= kBSecret0;
+    const int u = bset ? sid - kBSecret0 : sid - kSecret0;
+    const char* uname = bset ? kBName[u] : kUName[u];
+    const char* usub = bset ? kBSub[u] : kUSub[u];
     learnSecretLayout(spriteId);
     MovieClip* c = newArt();
     int dp = 1;
@@ -324,22 +403,23 @@ DisplayObject* secretArt(int u, uint16_t spriteId) {
     // the name
     if (g_kit.ok) {
         double x0 = 0;
-        uint16_t nm = letteringShape(kUName[u], 1.4, cx, L.nameCy, 230, &x0);
+        uint16_t nm = letteringShape(uname, 1.4, cx, L.nameCy, 230, &x0);
         CharDef* nd = g_movie.get(nm);
         double w = nd ? ((ShapeDef*)nd)->bounds.x1 - ((ShapeDef*)nd)->bounds.x0 : 100;
         synthPut(c, nm, dp++, 0, 0);
         synthPut(c, quoteShape(x0 - 11, L.nameCy - 10, 1.3, ink), dp++, 0, 0);
         synthPut(c, quoteShape(x0 + w + 3, L.nameCy - 10, 1.3, ink), dp++, 0, 0);
-        synthPut(c, letteringShape(kUSub[u], 0.95, cx, L.subCy, 230), dp++, 0, 0);
+        synthPut(c, letteringShape(usub, 0.95, cx, L.subCy, 230), dp++, 0, 0);
     } else {
-        float w = 0; uint16_t t = synthHandText(std::string("\"") + kUName[u] + "\"", 16, ink, &w);
+        float w = 0; uint16_t t = synthHandText(std::string("\"") + uname + "\"", 16, ink, &w);
         synthPut(c, t, dp++, cx - w / 2, L.nameCy - 8);
-        t = synthHandText(kUSub[u], 11, ink, &w);
+        t = synthHandText(usub, 11, ink, &w);
         synthPut(c, t, dp++, cx - w / 2, L.subCy - 6);
     }
     // the picture
     double ph = L.picH;
-    if (u == U_GONE || u == U_CARD) {
+    if (bset) bumbaSecretPic(u, c, dp, cx, L.picCy, ph, ink);
+    else if (u == U_GONE || u == U_CARD) {
         if (u == U_CARD) synthPut(c, cardShapeId(ph * 0.66, ph * 0.94, 0xffe6e2dcu, ink, (float)(ph * 0.05)), dp++, cx, L.picCy);
         uint16_t pic = u == U_CARD && g_headShape ? g_headShape : g_portraitShape;
         CharDef* pd = pic ? g_movie.get(pic) : nullptr;
@@ -384,7 +464,7 @@ void pictureTick() {
         if (!c || !onStage(c) || c->reqFrame <= (int)c->def->nframes) { el.erase(el.begin() + i); continue; }
         i++;
         int f = c->reqFrame, k = itemIndex(f);
-        bool known = k >= 0 || f == kCardCol || (f >= kSecret0 && f < kSecret0 + U_N);
+        bool known = k >= 0 || f == kCardCol || (f >= kSecret0 && f < kSecret0 + U_N) || (f >= kBSecret0 && f < kBSecret0 + B_N);
         if (!known) continue;
         auto it = g_hijack.find(c);
         Hijack h;
@@ -405,35 +485,34 @@ void pictureTick() {
                 for (DisplayObject* q = c->parent; q && !floor; q = q->parent) if (q->kind == OK_CLIP && num(getMemK(Value((Object*)q), intern("s"))) == 5) floor = true;
                 h.art = cardArt(c->charId, !floor);
             }
-            else h.art = secretArt(f - kSecret0, c->charId);
+            else h.art = secretArt(f, c->charId);
         }
         keep[c] = h;
         SnapOv& o = g_snapOv[c]; o.extra = h.art; o.hideKids = true;
     }
-    // the HUD's active item while the Black Mirror is held (its clip goes by the game's short numbers)
+    // the HUD's active item while the Black Mirror or the Piggy Bomb is held (its clip goes by the game's short numbers)
     Value d = V(V(V(root(), "hud"), "it"), "d");
+    const int held = (int)num(V(root(), "it")), hk = held == kMirrorShort ? 1 : held == kPiggyShort ? 3 : -1;
     // (held from the start of a run - a Challenge Lab one - the game hasn't sent the HUD's clip to its number yet: it
     // only does when an active item is picked up or used)
-    if (d.isObj() && d.o->kind == OK_CLIP && num(V(root(), "it")) == kMirrorShort && ((MovieClip*)d.o)->reqFrame != kMirrorShort)
-        gotoFrame((MovieClip*)d.o, kMirrorShort, true);
-    if (d.isObj() && d.o->kind == OK_CLIP && num(V(root(), "it")) == kMirrorShort && ((MovieClip*)d.o)->reqFrame == kMirrorShort && g_itemSprite) {
+    if (hk >= 0 && d.isObj() && d.o->kind == OK_CLIP && ((MovieClip*)d.o)->reqFrame != held) gotoFrame((MovieClip*)d.o, held, true);
+    if (hk >= 0 && d.isObj() && d.o->kind == OK_CLIP && ((MovieClip*)d.o)->reqFrame == held && g_itemSprite) {
         MovieClip* c = (MovieClip*)d.o;
         auto it = g_hijack.find(c);
         Hijack h;
-        if (it != g_hijack.end() && it->second.f == -kMirrorShort) h = it->second;
+        if (it != g_hijack.end() && it->second.f == -held) h = it->second;
         else {
             if (it != g_hijack.end() && it->second.art) unhold(it->second.art);
-            h.f = -kMirrorShort;
+            h.f = -held;
             MovieClip* a = newArt();
             // (sized like the HUD's own pictures: its active item 1, The Bible... compared with the items' item 5)
             RectF hr, ir; double s = 1;
             if (frameBounds(c->charId, 1, hr) && frameBounds(g_itemSprite, 5, ir)) s = std::min(1.3, (hr.y1 - hr.y0) / std::max(1.0, ir.y1 - ir.y0));
-            DisplayObject* m = synthPut(a, g_itemSprite, 1, 0, 0);
+            DisplayObject* m = itemArt(hk, g_itemSprite, false);
             if (m) {
-                if (m->kind == OK_CLIP) gotoFrame((MovieClip*)m, 5, true);
+                unhold(m); m->depth = 1 + DEPTH_BIAS; m->parent = a; a->insertChild(m);
                 double hx = (hr.x0 + hr.x1) / 2, hy = (hr.y0 + hr.y1) / 2, ix = (ir.x0 + ir.x1) / 2, iy = (ir.y0 + ir.y1) / 2;
                 m->m = Mat(); m->m.a = m->m.d = s; m->m.tx = hx - ix * s; m->m.ty = hy - iy * s; m->scriptXform = true;
-                m->cx.rm = m->cx.gm = m->cx.bm = -1; m->cx.ra = m->cx.ga = m->cx.ba = 255; m->scriptColor = true;
             }
             hold(a); h.art = a;
         }
@@ -586,20 +665,21 @@ Value wPower(Act& ac, Value thisv, int argc, Value* argv) {
     if (k < 0 || wasEmpty || !truthy(V(highs, "empty"))) return r;
     // picked up: the collection is the mod's (the game's save keeps its own items only)
     if (colss.isObj()) setMem(colss, Value((double)kItemId[k]), before);
-    if (!g_u.coll[k] && !clabRunActive()) { g_u.coll[k] = true; unlSave(); }   // (not in a Challenge Lab run)
-    if (k != 1) return r;
-    // Black Mirror: an active item. The game took it as a passive one (collection list, its count): it is made the
-    // held active item as the game does for its own (the one held before goes back on the pedestal)
+    if (!clabRunActive() && !seedRunApart()) setCollected(k);   // (not in a Challenge Lab run, nor with a chosen seed)
+    const int sh = itemShort(k);
+    if (sh < 0) return r;
+    // Black Mirror, Piggy Bomb: active items. The game took it as a passive one (collection list, its count): it is
+    // made the held active item as the game does for its own (the one held before goes back on the pedestal)
     Value R = root(), cols = V(R, "cols");
-    if (cols.isObj() && cols.o->kind == OK_ARRAY && !((Array*)cols.o)->el.empty() && num(((Array*)cols.o)->el.back()) == kItemId[1]) ((Array*)cols.o)->el.pop_back();
-    Value ups = V(R, "ups"); if (ups.isObj()) setMem(ups, Value((double)kItemId[1]), Value(1.0));
+    if (cols.isObj() && cols.o->kind == OK_ARRAY && !((Array*)cols.o)->el.empty() && num(((Array*)cols.o)->el.back()) == kItemId[k]) ((Array*)cols.o)->el.pop_back();
+    Value ups = V(R, "ups"); if (ups.isObj()) setMem(ups, Value((double)kItemId[k]), Value(1.0));
     S(a, "itb", Value(15.0));
     Value hudIt = V(V(R, "hud"), "it"); if (hudIt.isObj() && hudIt.o->kind == OK_CLIP) gotoFrame((MovieClip*)hudIt.o, 8, true);
-    S(R, "colit", Value((double)kItemId[1]));
+    S(R, "colit", Value((double)kItemId[k]));
     Value iter = V(R, "iter");
     double old = num(V(R, "it"));
     if (iter.isObj()) setMem(iter, Value(old), V(R, "itc"));
-    S(R, "it", Value((double)kMirrorShort));
+    S(R, "it", Value((double)sh));
     if (old > 0 && highs.isObj() && highs.o != V(a, "player").o) {
         double back = old + num(callIn(ac, a, "itn2", {Value(old)}), 40);
         Value hd = V(highs, "d");
@@ -609,8 +689,8 @@ Value wPower(Act& ac, Value thisv, int argc, Value* argv) {
         S(highs, "it", Value(back)); S(highs, "empty", VFALSE); S(highs, "done", VFALSE); S(highs, "dones", VFALSE);
         Value dddd = V(ddd, "d"); if (dddd.isObj() && dddd.o->kind == OK_CLIP) gotoFrame((MovieClip*)dddd.o, (int)back, true);
     }
-    if (iter.isObj() && !std::isfinite(toNum(arrGet(iter, kMirrorShort)))) setMem(iter, Value((double)kMirrorShort), Value(1.0));
-    S(R, "itc", arrGet(iter, kMirrorShort));
+    if (iter.isObj() && !std::isfinite(toNum(arrGet(iter, sh)))) setMem(iter, Value((double)sh), Value(1.0));
+    S(R, "itc", arrGet(iter, sh));
     return r;
 }
 // The Gone: items whose only effect is more health never come up: chosen again from the same pool (the game's own
@@ -628,14 +708,25 @@ Value wGive(Act& ac, Value thisv, int argc, Value* argv) {
     }
     return r;
 }
-// cards: Negative Isaac comes up as often as any one other card
+// cards: Negative Isaac comes up as often as any one other card; The Gone with Buffed on: 1 card in 5
+bool buffedRun();
 Value wTater(Act& ac, Value thisv, int argc, Value* argv) {
     Value r = callOrig(g_wTater, ac, thisv, argc, argv);
     if (!unlocked(U_CARD)) return r;
+    if (buffedRun()) return rnd(5) == 0 ? Value((double)kCardCol) : r;   // (a fixed 20%)
     // one more of the playing cards (70-74, red backs: when the game picks one of them, 1 in 6 it is Negative Isaac);
     // the original game has none: one more card among its 22
     double v = num(r);
     if (game() == "og" ? rnd(23) == 0 : (v >= 70 && v <= 74 && rnd(6) == 0)) return Value((double)kCardCol);
+    return r;
+}
+// the original game has no tater(): create() picks a random card (type 5.3) itself, a tarot card 7-28
+Wrap g_wCreateOg{"create"};
+Value wCreateOg(Act& ac, Value thisv, int argc, Value* argv) {
+    Value r = callOrig(g_wCreateOg, ac, thisv, argc, argv);
+    if (argc < 7 || std::fabs(num(argv[6]) - 5.3) > 1e-6 || !r.isObj() || !unlocked(U_CARD)) return r;
+    double c = num(V(r, "col"));
+    if (c >= 7 && c <= 28 && (buffedRun() ? rnd(5) == 0 : rnd(23) == 0)) S(r, "col", Value((double)kCardCol));
     return r;
 }
 Value wTart(Act& ac, Value thisv, int argc, Value* argv) {
@@ -661,42 +752,59 @@ std::vector<Value> enemies(const Value& a) {
     }
     return out;
 }
-void effectsTick(const Value& a, bool play) {
+// the mods' items (any run, with their mod on): names, the active ones' charges, their pickup, the pools
+void itemsTick(const Value& a) {
     Value R = root();
-    // names and the active item's charges (3), on every new room's copies
+    // names and the active items' charges, on every new room's copies
     Value st1 = V(R, "st1"), st2 = V(R, "st2x");
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < kNItems; k++) {
+        if (!itemAvail(k)) continue;
         if (st1.isObj() && arrGet(st1, kItemId[k]).t != T_STR) setMem(st1, Value((double)kItemId[k]), Value(mkstr(kItemName[k])));
         if (st2.isObj() && arrGet(st2, kItemId[k]).t != T_STR) setMem(st2, Value((double)kItemId[k]), Value(mkstr(kItemSub[k])));
+        const int sh = itemShort(k);
+        Value itc = V(a, "itc");
+        if (sh > 0 && itc.isObj() && num(arrGet(itc, sh)) != itemCharges(k)) setMem(itc, Value((double)sh), Value((double)itemCharges(k)));
     }
-    if (!g_headShape) {   // (the player's head drawing, for Negative Isaac's face)
-        Value hd = V(V(V(V(V(a, "player"), "d"), "d"), "d"), "d");
-        if (hd.isObj() && hd.o->kind == OK_CLIP) for (DisplayObject* k : ((MovieClip*)hd.o)->kids) if (k->kind == OK_SHAPE) { g_headShape = k->charId; break; }
-    }
-    Value itc = V(a, "itc");
-    if (itc.isObj() && num(arrGet(itc, kMirrorShort)) != 3) setMem(itc, Value((double)kMirrorShort), Value(3.0));
-    hookFn(g_wHurt, a, wHurt); hookFn(g_wGive, a, wGive); hookFn(g_wPower, a, wPower); hookFn(g_wAi, a, wAi); hookFn(g_wDs, a, wDs); hookFn(g_wTater, a, wTater); hookFn(g_wTart, a, wTart);
+    hookFn(g_wPower, a, wPower);
     // the pools: each unlocked item, until seen this run
-    static bool seen[3]; static uint32_t seenSerial = 0xffffffffu;
-    if (seenSerial != modsRunSerial()) { seenSerial = modsRunSerial(); for (bool& s : seen) s = false; }
+    static bool seen[kNItems]; static uint32_t seenSerial = 0xffffffffu;
+    if (seenSerial != modsRunSerial()) { seenSerial = modsRunSerial(); for (bool& sn : seen) sn = false; }
     Value balls = V(a, "ball");
     if (balls.isObj() && balls.o->kind == OK_ARRAY)
         for (const Value& b : ((Array*)balls.o)->el) {
             if (!b.isObj() || num(V(b, "s")) != 5) continue;
             int k = itemIndex(num(V(b, "it"), -1)); if (k >= 0) seen[k] = true;
             if (!g_itemSprite) { Value i4 = V(V(V(V(b, "d"), "d"), "d"), "d"); if (i4.isObj() && i4.o->kind == OK_CLIP) learnItemSprite((MovieClip*)i4.o); }
-            if (false && num(V(b, "col")) == kCardCol) {   // Negative Isaac on the floor (the original game: a red tarot back)
-                Value d = V(b, "d");
-                if (d.isObj() && d.o->isDisplay()) { SnapOv& o = g_snapOv[(DisplayObject*)d.o]; o.hasCx = true; o.cx = CX(); o.cx.rm = 1.5f; o.cx.gm = 0.32f; o.cx.bm = 0.32f; o.cx.ra = 20; }
-            }
         }
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < kNItems; k++) {
         if (ownsItem(k)) seen[k] = true;
-        if (seen[k] || !unlocked(kItemUnl[k])) continue;
-        Value pool = V(R, k == 0 ? "ittt7" : "ittt");
-        if (!pool.isObj() || pool.o->kind != OK_ARRAY) continue;
-        bool in = false; for (const Value& v : ((Array*)pool.o)->el) in |= num(v) == kItemId[k];
-        if (!in) ((Array*)pool.o)->el.push_back(Value((double)kItemId[k]));
+        if (seen[k] || !itemAvail(k) || !itemUnlocked(k)) continue;
+        // (ittt: the treasure rooms, ittt7: the devil's, ittt3: the secret rooms'. Penny Shot: the devil's - the game
+        // asks one heart for anything off its dear list, three soul hearts of ??? - and the secret rooms')
+        static const char* const kPools[kNItems][2] = {{"ittt7", nullptr}, {"ittt", nullptr}, {"ittt", nullptr}, {"ittt", nullptr}, {"ittt7", "ittt3"}, {"ittt", nullptr}};
+        for (const char* pn : kPools[k]) {
+            if (!pn) continue;
+            Value pool = V(R, pn);
+            if (!pool.isObj() || pool.o->kind != OK_ARRAY) continue;
+            bool in = false; for (const Value& v : ((Array*)pool.o)->el) in |= num(v) == kItemId[k];
+            if (!in) ((Array*)pool.o)->el.push_back(Value((double)kItemId[k]));
+        }
+    }
+}
+void effectsTick(const Value& a, bool play) {
+    Value R = root();
+    if (!g_headShape) {   // (the player's head drawing, for Negative Isaac's face)
+        Value hd = V(V(V(V(V(a, "player"), "d"), "d"), "d"), "d");
+        if (hd.isObj() && hd.o->kind == OK_CLIP) for (DisplayObject* k : ((MovieClip*)hd.o)->kids) if (k->kind == OK_SHAPE) { g_headShape = k->charId; break; }
+    }
+    hookFn(g_wHurt, a, wHurt); hookFn(g_wGive, a, wGive); hookFn(g_wAi, a, wAi); hookFn(g_wDs, a, wDs); hookFn(g_wTater, a, wTater); hookFn(g_wTart, a, wTart);
+    if (game() == "og") hookFn(g_wCreateOg, a, wCreateOg);
+    {   // (a new run, or back from the menus: nothing carried over - a card held when the last run ended is not
+        // "used" now)
+        static uint32_t serial = 0xffffffffu, lastTick = 0;
+        bool fresh = serial != modsRunSerial() || g_player.tick - lastTick > 3;
+        lastTick = g_player.tick;
+        if (fresh) { serial = modsRunSerial(); double pc = toNum(V(R, "pilc")); g_prevPilc = std::isfinite(pc) ? pc : 0; g_prevIt = num(V(R, "it")); g_prevItc = num(V(R, "itc")); g_mirrorT = 0; }
     }
     if (!play) return;
     // Negative Isaac used: a shield, as Book of Shadows (15 s; it goes with the room, the game's own rule)
@@ -823,9 +931,10 @@ void secretsInMenu(bool menu) {
     Value lockor = V(root(), "lockor");
     if (!lockor.isObj() || lockor.o->kind != OK_ARRAY) return;
     auto& el = ((Array*)lockor.o)->el;
-    for (size_t i = 0; i < el.size();) { double v = num(el[i]); if (v >= kSecret0 && v < kSecret0 + U_N) el.erase(el.begin() + i); else i++; }
+    for (size_t i = 0; i < el.size();) { double v = num(el[i]); if (v >= kSecret0 && v < kBSecret0 + B_N) el.erase(el.begin() + i); else i++; }
     if (!menu) return;
-    for (int u = U_N; u-- > 0;) if (unlocked(u)) el.insert(el.begin(), Value((double)(kSecret0 + u)));
+    if (bumbaAvail()) for (int u = B_N; u-- > 0;) if (bunlocked(u)) el.insert(el.begin(), Value((double)(kBSecret0 + u)));
+    if (modActive("thegone")) for (int u = U_N; u-- > 0;) if (unlocked(u)) el.insert(el.begin(), Value((double)(kSecret0 + u)));
 }
 std::vector<Value> g_stash;
 void saveHook(const Value& data, bool before) {
@@ -834,32 +943,47 @@ void saveHook(const Value& data, bool before) {
     auto& el = ((Array*)lockor.o)->el;
     if (before) {
         g_stash.clear();
-        for (size_t i = 0; i < el.size();) { double v = num(el[i]); if (v >= kSecret0 && v < kSecret0 + U_N) { g_stash.push_back(el[i]); el.erase(el.begin() + i); } else i++; }
+        for (size_t i = 0; i < el.size();) { double v = num(el[i]); if (v >= kSecret0 && v < kBSecret0 + B_N) { g_stash.push_back(el[i]); el.erase(el.begin() + i); } else i++; }
     } else { el.insert(el.begin(), g_stash.begin(), g_stash.end()); g_stash.clear(); }
 }
 
 // ---- the unlock cards, in a run (or an ending): the game's own animation, once it is free
 void popupTick() {
     static bool test = false;   // (testing: ISAAC_GONEPOPUPS shows every card once a run is on)
-    if (!test && getenv("ISAAC_GONEPOPUPS") && V(root(), "a").isObj()) { test = true; for (int u = 0; u < U_N; u++) g_popups.push_back(u); }
+    if (!test && getenv("ISAAC_GONEPOPUPS") && V(root(), "a").isObj()) { test = true; for (int u = 0; u < U_N; u++) g_popups.push_back(kSecret0 + u); for (int u = 0; u < B_N; u++) g_popups.push_back(kBSecret0 + u); }
     if (g_popups.empty()) return;
     Value unl = V(root(), "unl");
     if (!unl.isObj() || unl.o->kind != OK_CLIP || ((MovieClip*)unl.o)->cur != 1) return;
-    int u = g_popups.front(); g_popups.erase(g_popups.begin());
-    S(root(), "unlll", Value((double)(kSecret0 + u)));
+    int sid = g_popups.front(); g_popups.erase(g_popups.begin());
+    S(root(), "unlll", Value((double)sid));
     S(unl, "nogo", VTRUE);
     call(unl, "gotoAndPlay", {Value(2.0)});
     call(root(), "soundy", {Value(mkstr("Choir_unlock.wav")), Value(100.0)});
 }
 
-// ---- the collection ("Stuff I found", the menus): the three items after the game's last one, on its last page, as
-// a "?" until picked up once; pointing at one shows it large with its name, as the game's own slots do
-MovieClip* g_collArt = nullptr; Object* g_collCol = nullptr; std::string g_collKey; std::vector<RectF> g_collRects;
-void collectionTick() {
+// ---- the collection ("Stuff I found", the menus): the mods' items after the game's last one, on its last page (The
+// Gone's three, then Bumba's three, those whose mod is on), as a "?" until picked up once; pointing at one shows it
+// large with its name, as the game's own slots do
+MovieClip* g_collArt = nullptr; Object* g_collCol = nullptr; std::string g_collKey; std::vector<RectF> g_collRects; std::vector<int> g_collItems;
+// (Itemnomicon's collection note: the mod item pointed at in the collection, and when)
+int g_collHoverId = 0; uint32_t g_collHoverTick = 0; bool g_collShown = false;
+void collectionTickIn();
+bool s_collHad = false;
+void collectionTick() {   // (off the collection's last page: none of its slots for the controller or the hand cursor)
+    g_collShown = false;
+    collectionTickIn();
+    if (s_collHad && !g_collShown) menuSetExtras("thegone", {});
+    s_collHad = g_collShown;
+}
+void collectionOff() { if (s_collHad) { menuSetExtras("thegone", {}); s_collHad = false; } }
+void collectionTickIn() {
     Value sheet = V(V(root(), "men"), "men"), colV = V(sheet, "col");
     if (!colV.isObj() || colV.o->kind != OK_CLIP) return;
     MovieClip* col = (MovieClip*)colV.o;
     if (col->cur != col->def->nframes) return;   // (the last page only)
+    std::vector<int> items; for (int k = 0; k < kNItems; k++) if (itemAvail(k)) items.push_back(k);
+    const int L = (int)items.size();
+    if (L == 0) return;
     std::map<int, DisplayObject*> slot;
     for (DisplayObject* k : col->kids) if (k->name && k->name->s.size() > 1 && k->name->s[0] == 'i' && isdigit((unsigned char)k->name->s[1])) slot[atoi(k->name->s.c_str() + 1)] = k;
     if (slot.size() < 20) return;
@@ -867,61 +991,60 @@ void collectionTick() {
     if (!slot.count(n - 10)) return;
     DisplayObject* last = slot[n];
     double ddx = last->m.tx - slot[n - 10]->m.tx, ddy = last->m.ty - slot[n - 10]->m.ty;
-    double sx[3], sy[3];
-    for (int k = 0; k < 3; k++) {
-        int j = n + 1 + k;
+    std::vector<double> sx(L), sy(L);
+    for (int i = 0; i < L; i++) {
+        int j = n + 1 + i;
         DisplayObject* ref = slot.count(j - 10) ? slot[j - 10] : nullptr;
         if (!ref) return;
-        sx[k] = ref->m.tx + ddx; sy[k] = ref->m.ty + ddy;
+        sx[i] = ref->m.tx + ddx; sy[i] = ref->m.ty + ddy;
     }
-    unlLoad();
-    std::string key = std::to_string(last->charId) + (collected(0) ? "1" : "0") + (collected(1) ? "1" : "0") + (collected(2) ? "1" : "0");
+    std::string key = std::to_string(last->charId);
+    for (int k : items) key += std::to_string(k) + (collected(k) ? "1" : "0");
     if (!g_collArt || g_collCol != (Object*)col || key != g_collKey) {
         if (!g_collArt) gcAddRoot((GcObj**)&g_collArt), gcAddRoot((GcObj**)&g_collCol);
-        g_collArt = newArt(); g_collCol = col; g_collKey = key;
-        for (int k = 0; k < 3; k++) {
-            MovieClip* s = createEmptyMovieClip(g_collArt, intern(("s" + std::to_string(k)).c_str()), k + 1);
-            if (!s) continue;
-            s->m = last->m; s->m.tx = sx[k]; s->m.ty = sy[k]; s->scriptXform = true;
-            if (collected(k)) { if (DisplayObject* a = itemArt(k, last->charId, true)) { a->depth = 1 + DEPTH_BIAS; a->parent = s; s->insertChild(a); } }
-            else if (DisplayObject* q = synthPut(s, last->charId, 1, 0, 0)) { if (q->kind == OK_CLIP) gotoFrame((MovieClip*)q, 201, true); }
+        g_collArt = newArt(); g_collCol = col; g_collKey = key; g_collItems = items;
+        for (int i = 0; i < L; i++) {
+            const int k = items[i];
+            MovieClip* sc = createEmptyMovieClip(g_collArt, intern(("s" + std::to_string(i)).c_str()), i + 1);
+            if (!sc) continue;
+            sc->m = last->m; sc->m.tx = sx[i]; sc->m.ty = sy[i]; sc->scriptXform = true;
+            if (collected(k)) { if (DisplayObject* a = itemArt(k, last->charId, false)) { greyify(a); unhold(a); a->depth = 1 + DEPTH_BIAS; a->parent = sc; sc->insertChild(a); } }
+            else if (DisplayObject* q = synthPut(sc, last->charId, 1, 0, 0)) { if (q->kind == OK_CLIP) gotoFrame((MovieClip*)q, 201, true); }
         }
     }
     g_snapOv[col].extra = g_collArt;
     {   // (the controller can go to them: their places on the stage, beside the game's own slots)
         RectF a = stageBounds(slot[n - 10]), b = stageBounds(last);
         std::vector<std::pair<DisplayObject*, RectF>> ex; g_collRects.clear();
-        for (int k = 0; k < 3; k++) {
-            RectF r = stageBounds(slot[n + 1 + k - 10]);
+        for (int i = 0; i < L; i++) {
+            RectF r = stageBounds(slot[n + 1 + i - 10]);
             if (!r.valid() || !a.valid() || !b.valid()) continue;
             double ox = b.x0 - a.x0, oy = b.y0 - a.y0;
             r.x0 += ox; r.x1 += ox; r.y0 += oy; r.y1 += oy;
-            MovieClip* sc = (MovieClip*)g_collArt->childByName(intern(("s" + std::to_string(k)).c_str()));
+            MovieClip* sc = (MovieClip*)g_collArt->childByName(intern(("s" + std::to_string(i)).c_str()));
             if (sc) ex.push_back({sc, r});
             g_collRects.push_back(r);
         }
         if (getenv("ISAAC_GONELOG")) { static size_t last = 99; if (ex.size() != last) { last = ex.size(); logf("thegone: %zu collection slots for the controller\n", ex.size()); for (auto& e : ex) logf("thegone:   %.0f,%.0f-%.0f,%.0f\n", e.second.x0, e.second.y0, e.second.x1, e.second.y1); RectF lb = stageBounds(slot[n]); logf("thegone:   last %.0f,%.0f-%.0f,%.0f\n", lb.x0, lb.y0, lb.x1, lb.y1); } }
-        menuSetExtras("thegone", ex);
+        menuSetExtras("thegone", ex); g_collShown = true;
     }
     // pointing at one of them (the mouse, or the controller's selection, which moves it): the large picture and the
     // name, after the game set its own
-    for (size_t k = 0; k < g_collRects.size() && k < 3; k++) {
-        const RectF& r = g_collRects[k];
+    for (size_t i = 0; i < g_collRects.size() && i < (size_t)L; i++) {
+        const RectF& r = g_collRects[i];
+        const int k = items[i];
         if (g_player.mouseX < r.x0 || g_player.mouseX > r.x1 || g_player.mouseY < r.y0 || g_player.mouseY > r.y1) continue;
         Value itt = V(sheet, "itt");
         if (itt.isObj() && itt.o->kind == OK_CLIP) {
             MovieClip* ic = (MovieClip*)itt.o;
             gotoFrame(ic, 199, true);   // (empty; the picture is the mod's: frame 230+ is something else in that sprite)
-            static DisplayObject* big[3] = {}; static uint16_t bigFor = 0;
-            if (bigFor != ic->charId) { bigFor = ic->charId; for (auto& b : big) b = nullptr; }
-            if (collected(k) && !big[k] && k != 2) big[k] = itemArt(k, ic->charId, true);
+            static DisplayObject* big[kNItems] = {}; static uint16_t bigFor = 0;
+            if (bigFor != ic->charId) { bigFor = ic->charId; for (auto& bg : big) bg = nullptr; }
+            if (collected(k) && !big[k] && k != 2) big[k] = itemArt(k, ic->charId, false);
             if (collected(k)) { SnapOv& o = g_snapOv[ic]; o.hideKids = true; o.extra = big[k]; }
         }
         S(sheet, "ittz", Value(mkstr(collected(k) ? kItemName[k] : "?")));
+        g_collHoverId = collected(k) ? kItemId[k] : -1; g_collHoverTick = g_player.tick;
         updateBoundTexts();   // (its text field shows it now: the game's own update ran before this)
-        // (selected: red, as the game's own slots)
-        if (MovieClip* sc = (MovieClip*)g_collArt->childByName(intern(("s" + std::to_string(k)).c_str()))) {
-            SnapOv& o = g_snapOv[sc]; o.hasCx = true; o.cx = CX(); o.cx.rm = 0.6f; o.cx.gm = o.cx.bm = 0.15f; o.cx.ra = 150;
-        }
     }
 }

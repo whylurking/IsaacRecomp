@@ -40,6 +40,7 @@
 namespace fl {
 bool recompInGameplay(bool* inGame);
 extern bool g_saveLocked;
+extern bool g_rootGuardKeep;
 extern std::string g_modsSaveDir;
 extern DisplayObject* (*g_challengeNavHook)(bool right);   // menuui.cpp
 uint32_t continuumResumes();   // mod_continuum.cpp
@@ -533,7 +534,8 @@ void startRun(Run& r, const Value& a) {
     goneHookItems(a);
     S(a, "gofind", VTRUE);   // (as the game gives its challenges' items)
     for (int it : c.items) {
-        if (it >= 230 && !modActive("thegone")) continue;   // (The Gone's items: only with his mod on)
+        if (it >= 230 && it <= 232 && !modActive("thegone")) continue;   // (The Gone's items: only with his mod on)
+        if (it >= 233 && (!modActive("bumba") || game() == "og")) continue;   // (Bumba's: with his)
         S(a, "lastcra", Value(-100.0)); S(p, "empty", VFALSE); S(a, "highs", p); S(p, "it", Value((double)it));
         call(a, "powerlevel", {});
     }
@@ -882,6 +884,7 @@ void challengelabDebug(const std::string& cmd) {
     if (cmd == "done") { const Run& r = run(); if (r.on) markDone(r.slot, r.c.name); }
 }
 // (other mods: The Gone, BaseTime) a Challenge Lab run: its character (7 The Gone), -1 when there is none
+std::string clabName() { const Run& r = run(); return r.on ? r.c.name : std::string(); }
 int clabCharacter() { const Run& r = run(); return r.on ? r.c.character : -1; }
 bool clabRunActive() { return run().on; }
 // (Marksman) a Challenge Lab run's goal: 0 Mom, 1 Mom's Heart, 2 Isaac, 3 Satan, 4 The Chest; -1 when there is none
@@ -910,9 +913,9 @@ void challengelabTick(const ModInfo&) {
     g_modMouseHook = onMouse;
     g_modHandHook = onHand;
     g_challengeNavHook = labNav;
-    if (g_writeGuard != labGuard) { s_prevGuard = g_writeGuard; g_writeGuard = labGuard; }
+    { static bool chained = false; if (!chained) { chained = true; s_prevGuard = g_writeGuard; g_writeGuard = labGuard; } }   // (once: a chain with the other mods' guards)
     s_making = false;   // (a floor is made in one tick)
-    if (!genesisActive()) vm.root->guarded = 0;   // (GenesisConsole looks after it while it is on)
+    if (!genesisActive() && !g_rootGuardKeep) vm.root->guarded = 0;   // (GenesisConsole looks after it while it is on; Flash Seed keeps it on)
     Value R = root();
     int frame = vm.root->kind == OK_CLIP ? ((MovieClip*)vm.root)->cur : 0;
     static int lastFrame = 0;

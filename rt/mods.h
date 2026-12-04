@@ -27,6 +27,7 @@ struct ModInfo {
 // creates the folder, with the built-in mods, when it doesn't exist. Main thread, at startup.
 void modsInit(const std::string& dir, const std::string& enabledList);
 const std::vector<ModInfo>& modsAll();
+ModInfo* modFind(const std::string& idOrName);   // (GenesisConsole: a mod turned on or off, its options changed, for the session)
 const ModInfo* modActive(const char* engine);   // the enabled mod run by that engine, or null
 // logic thread, every tick after the frame's scripts (and the recomp's own patches), before the snapshot
 void modsTick();
@@ -40,14 +41,33 @@ void pilllogTick(const ModInfo& m);
 void itemnomiconTick(const ModInfo& m);
 void basetimeTick(const ModInfo& m);
 void thegoneTick(const ModInfo& m);
+void bumbaTick(const ModInfo& m);            // mod_thegone.cpp (mod_bumba.inc)
 void rainbowTick(const ModInfo& m);
 void goodsaacTick(const ModInfo& m);
 void continuumTick(const ModInfo& m);
 void challengelabTick(const ModInfo& m);
 void marksmanTick(const ModInfo& m);
+void flashseedTick(const ModInfo& m);
+void flashseedDebug(const std::string& cmd);   // tests (script "eval seed ..."): state, set <seed>, random, open, type <text>, key <n>, prompt <n>
+// ---- Flash Seed (mod_flashseed.cpp). The main thread says how to choose a seed and passes the input on.
+enum SeedPrompt { SEED_PROMPT_KEY, SEED_PROMPT_TAP, SEED_PROMPT_XBOX, SEED_PROMPT_PS, SEED_PROMPT_NINTENDO };
+enum SeedKey { SK_LEFT, SK_RIGHT, SK_UP, SK_DOWN, SK_BACKSPACE, SK_DELETE, SK_CLEAR, SK_CONFIRM, SK_CANCEL };
+void seedSetPrompt(int p);           // main thread: what the character select's note says (a SeedPrompt)
+bool seedNoteShown();                // the note is on screen (its key / button opens the seed note)
+bool seedEntryOpen();                // the seed note is open: every input goes to it
+void seedOpen();                     // main thread
+void seedKey(int k);                 // main thread: a SeedKey
+void seedText(const std::string& t); // main thread: typed text (only A-Z and 0-9 are kept)
+void seedReplace(const std::string& t);   // main thread: the console's keyboard's text, in place of the seed
+void seedNav(int nav);               // main thread: the menus' NAV_* (directions, confirm, back)
+std::string seedCurrent();           // the run's seed ("" none)
+bool seedRunApart();                 // a run with a chosen seed: nothing it does is kept (no marks, records, unlocks)
+void seedResume(const std::string& seed);   // (Continuum) a saved run is back: its seed ("" none)
 void marksmanDebug(const std::string& cmd);   // tests (script "eval marks ..."): tree [depth], state, add <char> <ending> <1|2>
 void challengelabDebug(const std::string& cmd);   // tests (script "eval clab ..."): state, lab, std, start <n>
 void continuumDebug(const std::string& cmd);   // tests (script "eval continuum ..."): keys, state
+void goodsaacTeleportDebug(const std::string& cmd);
+void thegoneDebug(const std::string& cmd);   // tests (script "eval gone ..."): deals   // tests (script "eval goodsaac ..."): at <x> <y>, tp <room>, rect
 uint32_t modsRunSerial();   // goes up each time the game starts a new run (newstart(true): Replay, R held...)
 float itemnomiconShown();   // how visible Itemnomicon's card is (0-1; logic thread): WideSaac's Minimap+ fades under it
 // WideSaac's Hyper Zoom moves groups of HUD pieces: the move (in HUD coordinates) of a group this tick, if any
@@ -59,6 +79,8 @@ bool wideHudMove(int group, Mat& m);
 bool wideMinimapAvailable();
 void wideToggleMinimap();
 bool wideMinimapShown();
+bool wideMinimapMatrix(Mat& local);   // (logic thread) Minimap+ fully shown: where _root.mapa is drawn (its matrix in its parent)
+bool goodsaacMapRect(RectF& r);       // (logic thread) Good Saac's Teleport to Room: the map's stage rectangle while a tap on it can teleport
 
 // the character's stats as StatOn shows them (logic thread): speed, tears, damage, range, shot speed, luck (NAN: the
 // game has none). Damage runs the game's dmgdo() without side effects, so call it at most every few ticks.

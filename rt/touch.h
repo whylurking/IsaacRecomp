@@ -17,8 +17,9 @@ struct TouchCtx {
     bool gameplay = false, inGame = false;
     int winW = 0, winH = 0;          // drawable size (pixels)
     Mat stageToWin;                  // stage coordinates -> drawable pixels
-    int mask = 0;                    // HUD targets on screen (bit 0 bomb, 1 active item, 2 pill/card, 3 pause button)
-    float rects[4][4] = {};          // their areas, stage coordinates
+    int mask = 0;                    // HUD targets on screen (bit 0 bomb, 1 active item, 2 pill/card, 3 pause button,
+                                     // 4 the map while Good Saac's Teleport to Room can take a tap: a mouse click there)
+    float rects[5][4] = {};          // their areas, stage coordinates
 };
 
 struct TouchSink {
@@ -46,7 +47,7 @@ private:
     TouchSink out_;
     Stick st_[2];                 // 0 = move (left), 1 = shoot (right)
     Hold hold_[4];                // HUD buttons held by a finger (or waiting for the minimum hold time)
-    int64_t menuId_ = -1; double menuX0_ = 0, menuY0_ = 0, menuT0_ = 0; bool menuMoved_ = false;
+    int64_t menuId_ = -1, mapId_ = -1; double menuX0_ = 0, menuY0_ = 0, menuT0_ = 0; bool menuMoved_ = false;
     // fingers put down outside play (window px: where each landed, where it is): when play starts, each one still
     // down becomes the joystick of its side (before, it stayed the menu's mouse, its button held, until a pause)
     struct Pend { int64_t id = -1; double x0 = 0, y0 = 0, x = 0, y = 0; };

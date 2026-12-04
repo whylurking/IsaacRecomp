@@ -317,7 +317,7 @@ void computeStats(const Value& root, const Value& a, const std::string& game, do
     vals[4] = shot;
     vals[5] = luck.t == T_UNDEF ? NAN : num(luck, 0);
     // (range and shot speed fixed with GenesisConsole only reach the game's variables with the next tear)
-    for (int i = 3; i <= 4; i++) { double o = genesisOverride(i); if (std::isfinite(o)) vals[i] = o; }
+    for (int i : {1, 3, 4}) { double o = genesisOverride(i); if (std::isfinite(o)) vals[i] = o; }
 }
 }  // namespace
 

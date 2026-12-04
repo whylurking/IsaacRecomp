@@ -73,7 +73,7 @@ struct Snapshot {
     double logicMs = 0;           // how long this tick took (diagnostics)
     double pubDelay = 0;          // publication delay relative to the nominal time (s)
     int entities = 0;
-    float touchRects[4][4] = {};  // touch screens: bomb / active item / pill-card / pause HUD areas (stage coordinates)
+    float touchRects[5][4] = {};  // touch screens: bomb / active item / pill-card / pause HUD areas, Good Saac's map (stage coordinates)
     int touchMask = 0;            // which of them are on screen
     bool focusOn = false;         // controller in a menu: outline around the selected option (stage coordinates)
     float focusRect[4] = {};

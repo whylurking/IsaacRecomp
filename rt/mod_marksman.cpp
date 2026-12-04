@@ -3,7 +3,8 @@
 // - The character select gets one more note on the board (the game's own paper and pin, copied from the "Select!"
 //   note), with a mark for each ending - Mom, Mom's Heart, Isaac, Satan, ??? (The Chest) - for the character shown:
 //   faint while it hasn't been reached, in the notes' ink once it has, red when it was reached in Eternal Edition's
-//   hard mode. The original game has Mom and Mom's Heart only. The Gone has his own marks (with his mod on).
+//   hard mode. The original game has Mom and Mom's Heart only. The Gone and Bumba have their own marks (with their
+//   mods on).
 // - During a challenge (the game's ten and Challenge Lab's) the goal's mark is shown small in the HUD band, right of
 //   the map (with WideSaac's Hyper Zoom, on the room's top left wall).
 // An ending counts when its boss room is cleared (it was seen shut first) on its floor - _root.chaps 6 Mom, 8 Mom's
@@ -31,6 +32,8 @@ bool recompInGameplay(bool* inGame);
 extern std::string g_modsSaveDir;
 bool goneRunActive();   // mod_thegone.cpp
 bool goneSelected();
+bool bumbaRunActive();   // (mod_bumba.inc)
+bool bumbaSelected();
 bool clabRunActive();   // mod_challengelab.cpp
 int clabGoal();
 int clabCharacter();
@@ -45,8 +48,8 @@ bool isOg() { return game() == "og"; }
 // ============================================================ the marks
 enum Ending { E_MOM, E_HEART, E_ISAAC, E_SATAN, E_CHEST, E_COUNT };
 const char* kEndKey[] = {"mom", "moms_heart", "isaac", "satan", "the_chest"};
-const char* kCharKey[] = {"isaac", "magdalene", "cain", "judas", "bluebaby", "eve", "samson", "thegone"};
-const int kChars = 8, kGone = 7;
+const char* kCharKey[] = {"isaac", "magdalene", "cain", "judas", "bluebaby", "eve", "samson", "thegone", "bumba"};
+const int kChars = 9, kGone = 7, kBumba = 8;
 using Marks = std::array<int, E_COUNT>;   // 0 not reached, 1 reached, 2 reached in hard mode
 std::map<int, Marks> g_marks;
 std::array<bool, E_COUNT> g_seen{};   // the ending's last boss seen once, in any run (until then its mark isn't shown: no spoilers)
@@ -319,8 +322,9 @@ void drawMarks(int ch) {
         synthPut(g_noteMarks, id, dp++, s.x, s.y);
     }
 }
-int selectedCharacter() {   // the character the character select shows (game order; 7 The Gone), -1 if unknown
+int selectedCharacter() {   // the character the character select shows (game order; 7 The Gone, 8 Bumba), -1 if unknown
     if (goneSelected()) return kGone;
+    if (bumbaSelected()) return kBumba;
     double sk = num(V(root(), "skiner"), -1);
     return sk >= 0 && sk < 7 ? (int)sk : -1;
 }
@@ -388,11 +392,12 @@ int endingOfFloor() {   // the ending whose last boss is on this floor, -1 if no
 }
 int runCharacter() {
     if (goneRunActive()) return kGone;
+    if (modActive("bumba") && bumbaRunActive()) return kBumba;
     double sk = num(V(root(), "skiner"), -1);
     return sk >= 0 && sk < 7 ? (int)sk : -1;
 }
 bool counts() {   // a normal run (marks are for those only)
-    if ((genesisActive() && !s_testGenesis) || clabRunActive()) return false;
+    if ((genesisActive() && !s_testGenesis) || clabRunActive() || seedRunApart()) return false;   // (Flash Seed: a chosen seed)
     return num(V(root(), "chala")) == 0;
 }
 void endingTick(bool inGame) {
@@ -411,7 +416,7 @@ void endingTick(bool inGame) {
     if (lev != s_bossRoom) { s_bossRoom = lev; s_sawShut = false; }
     int e = endingOfFloor();
     if (e < 0 || lev != (int)num(V(R, "bossl"), -2)) return;
-    if (!genesisActive() || s_testGenesis) markSeen(e);   // (any run: the challenges' too)
+    if ((!genesisActive() || s_testGenesis) && !seedRunApart()) markSeen(e);   // (any run: the challenges' too; not a chosen seed's)
     bool clear = num(V(a, "shutdoor"), 1) == 0 && num(V(a, "ashut"), 1) == 0;
     if (!clear) s_sawShut = true;
     double md = num(V(a, "momdown"));

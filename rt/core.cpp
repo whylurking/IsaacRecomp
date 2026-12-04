@@ -657,6 +657,7 @@ static bool tryGetProp(Object* o, Str* k, Value& out) {
     return false;
 }
 WriteGuardFn g_writeGuard = nullptr;
+bool g_rootGuardKeep = false;   // (a mod needs _root's write guard on all the time: Flash Seed. The others leave it on)
 static void setPropRaw(Object* o, Str* k, const Value& v);
 void setProp(Object* o, Str* k, const Value& v) {
     if (FL_UNLIKELY(isRemovedDO(o))) { DisplayObject* r = doResolveRemoved((DisplayObject*)o); if (!r) return; o = r; }

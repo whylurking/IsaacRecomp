@@ -63,6 +63,10 @@ void TouchControls::pendDrop(int64_t id) { for (auto& p : pend_) if (p.id == id)
 void TouchControls::down(int64_t id, double px, double py, const TouchCtx& c, double now) {
     double sx, sy; if (!toStage(c, px, py, sx, sy)) return;
     if (!c.gameplay) pendSet(id, px, py, true);
+    if (c.gameplay && (c.mask & 16) && mapId_ == -1) {   // Good Saac's map: a tap there is a click
+        const float* r = c.rects[4];
+        if (sx >= r[0] && sx <= r[2] && sy >= r[1] && sy <= r[3]) { mapId_ = id; out_.mouse(0, sx, sy); out_.mouse(1, sx, sy); return; }
+    }
     if (c.gameplay) {
         // HUD icons first. Tested in window pixels: on a wide phone the bomb row is only ~2 mm tall, so every
         // target is grown to a minimum finger-sized square (13% of the screen height) around its center; where
@@ -115,6 +119,7 @@ void TouchControls::move(int64_t id, double px, double py, const TouchCtx& c, do
 
 void TouchControls::up(int64_t id, double px, double py, const TouchCtx& c, double now) {
     pendDrop(id);
+    if (id == mapId_) { mapId_ = -1; double sx, sy; if (toStage(c, px, py, sx, sy)) { out_.mouse(0, sx, sy); out_.mouse(2, sx, sy); } return; }
     for (int w = 0; w < 2; w++) if (st_[w].id == id) {
         Stick& s = st_[w];
         static const int kMove[4] = {'A', 'W', 'D', 'S'}, kShoot[4] = {37, 38, 39, 40};
@@ -138,7 +143,7 @@ void TouchControls::releaseAll(double now) {
         st_[w].id = -1;
     }
     for (auto& h : hold_) if (h.code) { press(h.code, false); h = Hold(); }
-    menuId_ = -1;
+    menuId_ = -1; mapId_ = -1;
     for (auto& p : pend_) p = Pend();
 }
 

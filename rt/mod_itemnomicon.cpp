@@ -13,6 +13,7 @@
 #include "mod_ui.h"
 #include "core.h"
 #include "display.h"
+#include "snapshot.h"
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -31,6 +32,7 @@ enum Kind { K_NONE, K_ITEM, K_TRINKET, K_CARD };
 }  // namespace
 // (The Gone's unlocks: its items 230-232 and card 120; false for anything else)
 bool goneThingInfo(bool card, int id, std::string& name, std::string& desc, bool& active, int& quality);
+int goneCollectionHover();
 namespace {
 struct Target { Kind kind = K_NONE; int id = 0; bool shop = false; double x = 0, y = 0; };
 
@@ -145,6 +147,154 @@ void build(const Target& t) {
 }
 }  // namespace
 
+// ============================================================ the collection's note
+// In the collection ("Stuff I found"), the item pointed at gets a sticky note under the large picture's paper, a copy
+// of that paper written with the menus' marker: what the item does. Option collection = 0 turns it off.
+namespace {
+MovieClip* g_cn = nullptr; Object* g_cnSheet = nullptr; std::string g_cnKey;
+Mat cnInverse(const Mat& m) {
+    double det = m.a * m.d - m.b * m.c; Mat r;
+    if (std::fabs(det) < 1e-12) return r;
+    r.a = m.d / det; r.b = -m.b / det; r.c = -m.c / det; r.d = m.a / det;
+    r.tx = -(r.a * m.tx + r.c * m.ty); r.ty = -(r.b * m.tx + r.d * m.ty);
+    return r;
+}
+void cnRemove() {
+    if (g_cn && !g_cn->removed && g_cn->parent) removeObject(g_cn);
+    g_cn = nullptr; g_cnSheet = nullptr; g_cnKey.clear();
+}
+// the paper the large picture lies on: the smallest clip of the sheet around the picture
+DisplayObject* cnPaper(MovieClip* sheet, DisplayObject* itt) {
+    RectF ir = stageBounds(itt);   // (empty for the mods' items: their picture is drawn over it; its origin then)
+    Mat im = worldMatrix(itt);
+    const bool ok = ir.valid() && ir.x1 - ir.x0 > 4;
+    const double u = g_stageH / 1080.0, cx = ok ? (ir.x0 + ir.x1) / 2 : im.tx, cy = ok ? (ir.y0 + ir.y1) / 2 : im.ty;
+    DisplayObject* best = nullptr; double area = 1e18;
+    for (DisplayObject* k : sheet->kids) {
+        if (k == itt || k == g_cn || !k->visible || k->kind != OK_CLIP) continue;
+        RectF r = stageBounds(k);
+        if (!r.valid() || r.x0 > cx || r.x1 < cx || r.y0 > cy || r.y1 < cy) continue;
+        double w = r.x1 - r.x0, h = r.y1 - r.y0;
+        if (w < 150 * u || w > 520 * u || h < 150 * u || h > 520 * u) continue;
+        bool hasItt = false; for (DisplayObject* q : ((MovieClip*)k)->kids) if (q == itt) hasItt = true;
+        if (hasItt) continue;
+        if (w * h < area * 1.15) { area = std::min(area, w * h); best = k; }   // (the last of a paper and its shadow: the paper)
+    }
+    if (getenv("ISAAC_ITMLOG")) { static DisplayObject* last = nullptr; if (best != last) { last = best; RectF r = best ? stageBounds(best) : RectF{}; logf("itemnomicon: collection paper %p char %d %.0f,%.0f-%.0f,%.0f (itt %.0f,%.0f-%.0f,%.0f)\n", (void*)best, best ? best->charId : -1, r.x0, r.y0, r.x1, r.y1, ir.x0, ir.y0, ir.x1, ir.y1); } }
+    return best;
+}
+// the description in marker lines at most w wide
+std::vector<std::string> cnWrap(const std::string& t, double w, float H) {
+    std::vector<std::string> out; std::string line, word;
+    auto width = [&](const std::string& s) { float x = 0; synthHandText(s, H, 0xff000000u, &x); return (double)x; };
+    size_t p = 0;
+    while (p <= t.size()) {
+        size_t e = t.find(' ', p); if (e == std::string::npos) e = t.size();
+        word = t.substr(p, e - p); p = e + 1;
+        if (word.empty()) { if (e >= t.size()) break; continue; }
+        std::string tryL = line.empty() ? word : line + " " + word;
+        if (!line.empty() && width(tryL) > w) { out.push_back(line); line = word; } else line = tryL;
+        if (e >= t.size()) break;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+}  // namespace
+// true while the collection note is handled (the rest of the tick has nothing to do then)
+bool itemnomiconCollection(const ModInfo& m) {
+    static bool rooted = false;
+    if (!rooted) { rooted = true; gcAddRoot((GcObj**)&g_cn); gcAddRoot((GcObj**)&g_cnSheet); }
+    Value root((Object*)vm.root);
+    Value sheet = V(V(root, "men"), "men"), itt = V(sheet, "itt"), col = V(sheet, "col");
+    if (getenv("ISAAC_ITMLOG")) { static int st = -1; int now = sheet.isObj() * 1 + itt.isObj() * 2 + col.isObj() * 4; if (now != st) { st = now; logf("itemnomicon: collection state %d\n", now); } }
+    if (m.opt("collection", "1") == "0" || !sheet.isObj() || sheet.o->kind != OK_CLIP || !itt.isObj() || itt.o->kind != OK_CLIP) { if (g_cn) cnRemove(); return false; }   // (col: not in the original game)
+    MovieClip* sh = (MovieClip*)sheet.o;
+    // what is pointed at: one of the game's items (showoff: its number; 201 an empty slot) or a mod's
+    const std::string game = g_game ? g_game->tag : "wotl";
+    int nItems = game == "og" ? 132 : 198, id = 0;
+    int mod = goneCollectionHover();
+    std::string name, desc; bool active = false; int q = 0;
+    if (mod > 0) { if (!goneThingInfo(false, mod, name, desc, active, q)) mod = 0; else id = mod; }
+    else if (mod == 0) {
+        int so = (int)num(V(root, "showoff"));
+        if (so >= 1 && so <= nItems && so != 43 && so != 61 && ((MovieClip*)itt.o)->cur == so) { id = so; desc = kItmItems[so].desc; }
+    }
+    if (!g_cn || g_cn->removed || g_cn->parent != sh || g_cnSheet != (Object*)sh) {
+        cnRemove();
+        int depth = 0; for (DisplayObject* k : sh->kids) depth = std::max(depth, k->depth);
+        g_cn = createEmptyMovieClip(sh, intern("__itmcollection"), depth + 20 - DEPTH_BIAS);
+        if (!g_cn) return true;
+        g_cnSheet = (Object*)sh;
+    }
+    if (getenv("ISAAC_ITMLOG")) { static int lid = -9; if (id != lid) { lid = id; logf("itemnomicon: collection id %d (mod %d, showoff %g, itt frame %d)\n", id, mod, num(V(root, "showoff")), ((MovieClip*)itt.o)->cur); } }
+    DisplayObject* paperObj = id ? cnPaper(sh, (DisplayObject*)itt.o) : nullptr;
+    if (!id || desc.empty() || !paperObj) { g_cn->visible = false; return true; }
+    // stage coordinates in the clip (the sheet slides: every tick)
+    g_cn->setMatrix(cnInverse(worldMatrix(sh))); g_cn->scriptXform = true;
+    RectF pr = stageBounds(paperObj);
+    const double u = g_stageH / 1080.0, pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
+    // (right of the paper's left edge, under it; as far as the screen shows: WideSaac shows the sheet's sides)
+    double right = g_stageW;
+    if (modActive("widesaac")) { double asp = g_windowAspect.load(); if (asp * g_stageH > g_stageW) right = g_stageW / 2.0 + asp * g_stageH / 2; }
+    const double x0 = pr.x0 + pw * 0.08, w = std::max(200 * u, std::min(pw * 1.12, right - 12 * u - x0)), y0 = pr.y1 + 18 * u, rot = 2.0;
+    (void)ph;
+    std::string key = std::to_string(id) + "|" + std::to_string((int)std::lround(w)) + "|" + std::to_string((int)std::lround(x0)) + "," + std::to_string((int)std::lround(y0));
+    if (key != g_cnKey) {
+        g_cnKey = key;
+        for (DisplayObject* d : std::vector<DisplayObject*>(g_cn->kids)) removeObject(d);
+        const uint32_t ink = 0xff878484u;
+        float H = (float)(17 * u);
+        std::vector<std::string> lines;
+        for (;;) {   // (smaller writing for the long ones)
+            lines = cnWrap(desc, w - 30 * u, H);
+            if (lines.size() <= 8 || H < 12 * u) break;
+            H *= 0.92f;
+        }
+        const double lh = H * 1.55, h = std::max(115 * u, lines.size() * lh + 30 * u);   // (a note, not a strip)
+        // the paper: a copy of the large picture's, its own colour, stretched to the note, turned a little
+        int dp = 1;
+        {   // an opaque back, a little inside the paper (its torn edges stay the paper's)
+            DisplayObject* b = modui::rect(g_cn, dp, 0, 0, 100, 100, 0xffe4dbc6u);
+            if (b) {
+                const double bw = w * 0.95, bh = h * 0.9, a = rot * M_PI / 180, ca = std::cos(a), sa = std::sin(a), cx = x0 + w / 2, cy = y0 + h / 2;
+                Mat mm; mm.a = bw / 100 * ca; mm.b = bw / 100 * sa; mm.c = -bh / 100 * sa; mm.d = bh / 100 * ca;
+                mm.tx = cx - (mm.a * 50 + mm.c * 50); mm.ty = cy - (mm.b * 50 + mm.d * 50);
+                b->setMatrix(mm); b->scriptXform = true;
+            }
+        }
+        for (int layer = 0; layer < 2; layer++) {   // (twice, as the game lays its papers: one is see-through)
+        DisplayObject* d = synthPut(g_cn, paperObj->charId, dp++, 0, 0);
+        if (d) {
+            if (d->kind == OK_CLIP && paperObj->kind == OK_CLIP) gotoFrame((MovieClip*)d, ((MovieClip*)paperObj)->cur, true);
+            RectF lb = stageBounds(d);   // (as placed: g_cn's coordinates are the stage's)
+            if (lb.valid()) {
+                double sx = w / (lb.x1 - lb.x0), sy = h / (lb.y1 - lb.y0), ox = (lb.x0 + lb.x1) / 2, oy = (lb.y0 + lb.y1) / 2;
+                double a = rot * M_PI / 180, ca = std::cos(a), sa = std::sin(a), cx = x0 + w / 2, cy = y0 + h / 2;
+                Mat mm; mm.a = sx * ca; mm.b = sx * sa; mm.c = -sy * sa; mm.d = sy * ca;
+                mm.tx = cx - (mm.a * ox + mm.c * oy); mm.ty = cy - (mm.b * ox + mm.d * oy);
+                d->setMatrix(mm); d->scriptXform = true;
+            }
+            d->cx = paperObj->cx; d->scriptColor = true;
+        }
+        }
+        // the writing, following the paper's slant
+        const double a = rot * M_PI / 180, cx = x0 + w / 2;
+        double y = y0 + 15 * u + H * 0.2;
+        for (const std::string& l : lines) {
+            float lw = 0; uint16_t tid = synthHandText(l, H, ink, &lw);
+            double lx = x0 + 16 * u;
+            if (DisplayObject* t = synthPut(g_cn, tid, dp++, 0, 0)) {
+                Mat mm; mm.a = std::cos(a); mm.b = std::sin(a); mm.c = -mm.b; mm.d = mm.a;
+                mm.tx = lx; mm.ty = y + (lx - cx) * std::tan(a);
+                t->setMatrix(mm); t->scriptXform = true;
+            }
+            y += lh;
+        }
+    }
+    g_cn->visible = true;
+    return true;
+}
+
 float itemnomiconShown() { return g_clip && g_clip->visible ? g_fade : 0.f; }
 
 void itemnomiconTick(const ModInfo& m) {
@@ -153,6 +303,7 @@ void itemnomiconTick(const ModInfo& m) {
     Value root((Object*)vm.root);
     Value a = V(root, "a"), hud = V(root, "hud");
     bool inGame = false, play = recompInGameplay(&inGame);
+    if (!inGame) itemnomiconCollection(m); else if (g_cn) cnRemove();
     if (!inGame || !hud.isObj() || hud.o->kind != OK_CLIP || !a.isObj()) { if (g_clip) removeAll(); return; }
     if (!g_clip || g_clip->removed || g_clip->parent != (MovieClip*)hud.o) {
         removeAll();
