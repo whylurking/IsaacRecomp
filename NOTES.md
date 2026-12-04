@@ -1487,3 +1487,321 @@ that machine) or built for Windows / Switch / Android / PSP: those builds and a 
   Negative Isaac is unlocked (the HUD shows it and Q uses it, as one picked up), and when a boss room (`bossl`, or
   `bossl2` on an XL floor) is clear after it was seen shut (or Mom down), `create(250, 280, ..., 5.35)`: the game's
   own random trinket (5.3, a random card, in the original game, where 5.35 makes nothing). Not in Challenge Lab runs.
+
+## v1.8: Flash Seed (rt/mod_flashseed.cpp)
+- The game draws every random number from Flash's one generator (core.cpp `avmRandom`, 31-bit state `g_rngU`).
+  A seed (8 of A-Z0-9) sets that state (`rngRestore`, FNV-1a of the seed mixed with a salt by splitmix64) at:
+  - a run's start: `darky(150)` (newstats, the menu's start) or `newstart(true)` (Retry, R held: darky(150) isn't
+    called again; mods.cpp's newstart wrapper calls `g_runStartHook`), once per tick;
+  - `newstats` (wrapped on the new `_root.a`: it is defined by the "reset" frame just before it is called, so the
+    hook is put on from the darky(120) wrapper): the run-start salt before it and the floor's salt after it. On a
+    run from the menu the game calls it after darky(120) (`newstartt`), on Retry from newstart: without this the
+    first floor differed between the two (newstats draws ~20 numbers);
+  - each floor's making: the first `darky(120)` of a tick (the game calls it once per attempt), salt
+    chaps * 16 + altchap;
+  - a room's first entry on a floor: `_root.lev` written (root's write guard, `seedGuard`; not during the floor's
+    making tick). The room is built right after in the same tick (checked: entering after a different number of
+    draws in the room before gives the same room).
+  - Before the run starts, `_root.bosss` (the last boss: the next is drawn again while equal) and `_root.fullhp`
+    (sacrifice rooms: random(7)==0 && (random(4)==0 || fullhp) in the floor's making) are cleared: both are left
+    from the run before, and differed between a game's first run and a Retry (found by tracing the random calls'
+    callers with ISAAC_RNGTRACE and comparing). Later floors read fullhp, bookster (a book: libraries), etc. as the
+    run left them, so they match only while the run goes the same way.
+  - Checked: same levz / screenshots of the first room, a room entered after walking, and floor 2 (genesis next)
+    with ISAAC_AVMRNG 111 and 98765, in the three games; Retry (R held) x3 after walking: the same floor 1.
+- Root's write guard must stay on (`g_rootGuardKeep`): Challenge Lab (which turned it off every tick) and
+  GenesisConsole leave it on. The guards are a chain installed once (Challenge Lab used to re-install itself
+  whenever it wasn't first, which would loop with a second guard).
+- A chosen seed's run is a run apart, as Challenge Lab's: so.data deep-copied at the start and put back (with
+  _root's aliases) when the menu is back, g_saveLocked, locker / ulocker writes that would turn a flag on refused.
+  Marksman, BaseTime, The Gone's collection and Continuum check `seedRunApart()`. Checked: dying and going back to
+  the menu leaves isaac_eternal_save.sol byte for byte as it was.
+- UI: the note is a copy of the Select! note's paper on the board (`_root.men.men`, pos 3), in coordinates that
+  are the stage's when the board rests (Select!'s paper centred at 1138.85, 925.25 in the three games, x U); the
+  seed note a bigger copy on `_root` (depth 1048200), the pause note a copy of the pause sheet's paper, tinted,
+  on `hud.paus` (its frame 2). Clicks / taps: `g_modMouseHook2` (before Challenge Lab's), hand cursor
+  `g_modHandHook2`. Main thread: the prompt (Switch: Y; a controller by type; touch: TAP; else E), the keys while
+  it is open (text input on PC, the letter keys themselves without it), the menus' NAV_* through navSink (D-pad /
+  stick repeat, A, B), SDL's X (and Y named on Nintendo controllers) to open; Switch: libnx swkbd, 8 characters.
+- Continuum writes "seed <s>" and gives it back on resume (`seedResume`).
+- Tests: `eval seed state|set <s>|random|open|type <t>|key <n>|prompt <n>|dump <root var>`; ISAAC_SEEDLOG.
+
+## v1.8: Good Saac's Teleport to Room (option teleport, off by default)
+- The map is _root.mapa: the game's mapd() draws room e (levz index, e < 110) at map point ((e % 10) * 25 + 15,
+  floor(e / 10) * 10 + 7) - `Math.round(e / 10 - 0.5) * 10 + 7` - with a Matrix translate + scale(_root._xscale /
+  100): bitmap pixels; mapa (scaled 1 / _root's scale, placed so the drawn rooms are centred) shows it. A stage point
+  goes back through worldMatrix(mapa) (Minimap+: WideSaac's override matrix in mapa's parent, `wideMinimapMatrix`,
+  only while fully shown) and is a room within 12.5 x 5 map units. Visited: _root.beenlev[e].
+- Allowed: gameplay, the room clear (shutdoor / ashut 0, fra > 30, no game over: as Continuum), no teleport going.
+- The teleport is the game's: `_root.a.tar = e; teller()` (GenesisConsole's goto). When telf's animation ends the
+  game sets _root.lev = tar - only below Sheol (chaps < 9) or for 166 / 169; otherwise a random room
+  (`while (lev == lastl || !levz[lev] || lev > 150) lev = random(levz.length) + 1`). While ours is on its way, root's
+  write guard holds lev at the room asked for (lastl cleared first, so that loop ends at once). The new room puts
+  the player at _root.playerx / playery (the spot inside the last door he went through), unchanged by a teleport;
+  if that tile is taken there (a rock, an item), the nearest free one (as Continuum).
+- Input: a third mod mouse hook (`g_modMouseHook3`; mouse clicks reach mouseEvent during play too). Touch: a fifth
+  touch target (snapshot touchRects[4], mask 16: the map's rectangle while a tap can teleport): a finger landing
+  there is a click, not a joystick; on Switch with touch_controls = 0 a tap in play is let through there only.
+- Checked in the three games: a click / tap on the first room after a cleared room (Basement, and Sheol for WotL /
+  Eternal: lev held), spawn inside the bottom door; enemies alive or an unvisited room: nothing; a tap on Minimap+
+  (Hyper Zoom, real loop) teleports.
+
+## v1.8: issue #55 (Android, Bluetooth audio), The Gone's active deals; #54 not reproduced
+- #55: no sound and the game crawling with Bluetooth headphones. Our SDL AAudio patch asked for the low-latency mode
+  and set the stream's buffer to two 512-frame blocks; Bluetooth outputs don't get the low-latency mode and their
+  bursts are much larger. Now (CMakeLists.txt): the buffer is only set when AAudioStream_getPerformanceMode says
+  LOW_LATENCY, and never below two bursts; a failed write waits 100 ms before SDL re-opens the stream (it went at
+  the audio thread's full speed, each re-open heavy work for the audio server). audio.cpp: a watchdog (Android) -
+  frames the device callback asked for vs the output's rate over 2 s windows; below 50% twice running, SDL's audio
+  is restarted with OpenSL ES ("openslES"). isaac.ini audio_driver = aaudio / opensles chooses and turns the
+  watchdog off. ISAAC_AUDIO_WDTEST forces a switch on desktop (to "dummy") to test the path. The patched
+  SDL_aaudio.c was checked with clang -fsyntax-only against stub AAudio headers.
+- The Gone, devil room: with an active item in hand, buying an active one swaps them: the pedestal then holds the
+  old item (frame 10, not done) - the deal wasn't seen as taken. Taken now: done, or the pedestal no longer for
+  sale (frame != 15), or _root.it changed. Checked (Eternal, Bible in hand, The D6 bought): the other deal goes.
+- #54 (Android: a charge shot stuck after holding fire through a floor / boss transition): not reproduced in the
+  real loop with touch injection (Brimstone, Chocolate Milk; finger landing during a floor's transition, walking
+  through a door holding it, teleport, boss intro): every release fired.
+
+## v1.8: second round (Flash Seed alternating floors, map taps, hard mode focus, The Gone's Buffed cards)
+- Flash Seed: the same seed gave floor A, then B, then A... after "Yes" (die) and a new run. The floor salt used
+  `chaps * 16 + altchap`, and `_root.altchap` is still the previous run's when the new run's first floor is made
+  (it alternated 0 / 1 between attempts). The salt is `chaps * 16` now. Checked: levz hash identical over four
+  menu cycles in each game (Eternal, Wrath of the Lamb, original).
+- Good Saac, touch: `goodsaacMapRect` gave the map rectangle only while a teleport was possible, so in a room
+  with enemies a finger on the map started the joystick or hit the bomb's target. Now the map is reserved
+  (mask bit 16) whenever the option is on and the map is shown in play, with a 6-unit margin; tpMouse ignores the
+  tap when no teleport is possible. The option was 0 in every place it comes from (.mod, the embedded manager,
+  the packs); a mods.txt line `teleport = 1` from turning it on once keeps it on (mods.txt wins over the .mod).
+- Menus (controller), character select: the hard mode note is drawn anew when toggled, so the selected object
+  disappeared and ensureFocus fell back to Select!. A confirm on the character select remembers the option's
+  centre for 150 ticks; ensureFocus picks the option within 40 px of it first. Checked with ISAAC_MENUUI:
+  three toggles in a row stay on `men.men.b5`.
+- The Gone, Buffed: one card in five is Negative Isaac. Eternal / Wrath of the Lamb: tater() (the random card),
+  wTater returns 120 with rnd(5) == 0. The original game has no tater(): create() with type 5.3 sets
+  `col = random(22) + 7` itself, so there create() is wrapped (original only) and the col changed after it; a
+  pickup with col 120 is picked up as Negative Isaac there too (checked). The same wrapper gives the original
+  game its 1 in 23 Negative Isaac without Buffed, which wTater meant but never reached there. Checked: 60
+  random cards, 12 Negative Isaac in each game. Damage: dmgdo's result x1.2 covers everything (Eternal / OG:
+  base 3.5 -> 4.2; with Blood of the Martyr 5.19 -> 6.23; + Magic Mushroom 5.6 -> 6.72).
+
+## v1.8: Bumba (`mod_bumba.inc`, engine `bumba`; Wrath of the Lamb and Eternal only)
+- Lives in mod_thegone.cpp's translation unit (included after mod_thegone_unlocks.inc) to share The Gone's
+  machinery, which was generalised for it:
+  - The ring holds a list of mod characters (`X_GONE`, `X_BUMBA`, each while its mod is on: `xAvail`); `s_selX`
+    replaces The Gone's `s_sel`. Order: the game's characters, The Gone, Bumba, then Isaac again; from a mod
+    character +1/-1 move along them. Random picks among the unlocked ones (`wRander`). Each has its own portrait,
+    card and locked card (`XChar`). Bumba's portrait is the collection's grey drawing of the Bum Friend (sketch
+    sprite frame 144), sized like Isaac's; his card's tallies are Isaac's strokes with one more for damage.
+  - Unlocks are two sets (`kSets`: saves/thegone_<game>.txt, saves/bumba_<game>.txt), secret cards 150-154 and
+    155-159 (`g_popups` holds secret numbers now), items 0-5 = 230-235 (`kItemSet`, `itemAvail`). Pictures,
+    collection (the mods' items after the game's last one: The Gone's, then Bumba's), the HUD's active item
+    (Black Mirror 191, Piggy Bomb 193: `itemShort`), pools and names (`itemsTick`) are shared and run from
+    `extrasTick`, once a tick, from whichever of the two mods is on. `unlockIn` also refuses seeded runs.
+- The run: as The Gone, the game plays Isaac. Start (`bumbaStartRun`): no D6 (wtfuuz, ups[105]), heart containers
+  ups[22] - 2 then filled, armor 2 (no black hearts in the Flash games), 25 coins, 0 bombs, 0 keys, Mom's
+  Contact (110) through powerlevel once unlocked. Stats as Challenge Lab's base stats: dmgdo x1.25, firr -0.45
+  tears/s, playc's first playsp write +0.15 (a write guard in the chain), range -1.5 and shot speed x0.85 on his
+  own tears. Look: the familiars' sprite (export "b3") frame 134 (the Bum Friend) at x1.25 as a child of the player
+  clip; the player's body ("bo") and head ("d") hidden; while he holds an item up, the pose clip is kept down to
+  its child "it" (the item) only. The parts of frame 134 have a darker second frame: held on frame 1.
+- Coins: plff is wrapped; the tears create makes inside it right on the player (within 18 px, not from friends)
+  are his shot. After plff, those still tears (Dr. Fetus turns them into bombs, Bob's Rotten Head...) become coins
+  (one paid per shot, `__bcoin` on the tear; nickel x3 damage, dime x6) or, without coins, dry tears (x0.7 damage,
+  -1 range, x1.15 shot speed, colorit 1.5/2/2 as Ouija Board). Their picture: the coin pickup's turning coin (the
+  sprite under export "b5" frame 2 whose child "p" has the metals) as SnapOv extra of the tear's clip while it is on
+  its first frame (then the game's splash), stepped by hand, with the inverse of the tear's tint so it keeps its
+  metal. Kills: ballhit(e, a) wrapped; an enemy whose hp went from > 0 to <= 0 in a call with a coin drops a coin
+  at its place after the tick (create 5.02 + col e-9).
+- Beggars: pickups on frame 8 are the machines and beggars by col (1 blood donation machine, 2 beggar, 10 shell
+  game beggar, 31 devil beggar, 41 fortune machine): 2, 10 and 31 are taken away in his runs.
+- Items: Piggy Bomb is plff's Dr. Fetus bomb with Mr. Mega (create type 2, s 4, attach 4, dmg = dmgdo x4 + 50,
+  scale 123, its tint undone), sent at the nearest enemy at speed 9, its speed and fuse held (fuse clip back to
+  30 past 40) until an enemy is within 30 px, it stops or leaves the room: then its fuse is sent to its end (the
+  game's explosion). Coins when its clip leaves frame 1. Penny Shot: noticed when ups[234] turns on. Bumba Friend:
+  the mod's own clip in _root.a (depth 99000) following the player's trail (never closer than 28 px); it shoots
+  when the player does, every 17 images at most, a familiar tear (babymode 1) made free coin.
+- Unlocks: 99 coins at once in any run (not Challenge Lab, not a seeded run, not with GenesisConsole) -> Bumba;
+  his runs' endings (The Gone's way): Mom -> Mom's Contact, Isaac -> Bumba Friend, Satan -> Piggy Bomb, ??? -> Penny
+  Shot. Continuum keeps "bumba 1"; Marksman has his marks (character 8); Challenge Lab lists his items only with
+  his mod on. Checked in Eternal and Wrath of the Lamb (ring, cards, run start values, coins, kills, dry tears,
+  beggars, the three items, unlock cards, collection, monkey runs); the original game: no Bumba.
+- Second round: the coins hit x1.8 (nickel x4, dime x8) and set the next shot's delay x1.5 (player.fire, which firr
+  set inside plff); one shot in three is paid. Flight: the tear's speed is ramped each tick from 40% to 125% of what
+  the game gave it (keeping its direction: homing still turns it); the picture wobbles (rotation, scale, bob), a
+  glint flickers, and a shadow is drawn at the floor (the tear clip's d._y undone). Shop: x5 prices while coins are
+  shot - paid in The Gone's balljunk wrapper (hookBalljunk is also installed by Bumba: one wrapper), the extra taken
+  before the game's purchase and given back if nothing was bought; the price labels (the shape at depth 1 of the
+  shop sprite's frame) redrawn with the game's own digits split from those labels (1 2 3 5 7, the cent sign; a 0
+  drawn as a ring). Dry tears' range -2.2. His portrait: under the drawing, every outline of its shapes filled with
+  the portraits' light colour (so nothing shows through). His body: its shadow aligned on the player's (feet and
+  centre: the hitbox matched). Death (player clip frame 6): he shakes and sinks from his feet, a mound of earth
+  grows and clods fly. Bumba Friend: no keeping away from the player (he goes through), every 26 images, damage
+  0.8 x a player's penny; the bow redrawn in the game's style (black outline, fold, light spot, tails) on the side
+  of his head. Piggy Bomb: the owner's drawing traced as shapes (piggyShape), stretching and squashing as it
+  charges, with a shadow; it explodes on the first obstacle: an enemy within 28 px or inside its drawing's bounds
+  (bosses), the next position's tile on the room's grid not free (rocks, pits, blocks) or outside the grid (walls).
+
+## v1.8: third round (GenesisConsole 1.1, Itemnomicon 1.5, the collection's grey items, Bumba's balance)
+- GenesisConsole: `Cmd.alias` is a "a|b|c" list (cmdIs / findCmd / canonCmd; help prints "Also: ..."; Tab
+  completion goes through canonCmd), with short forms for every command (dmg, tear, tps, coin, bomb, key, ss, spd,
+  rng, lck, mhp, souls, floor, tp, inv, search, q...). Limits: coins / bombs / keys and soul hearts 0-999; past 99
+  the game's onEnterFrame write of min(99, x) is refused by the root write guard (kCoins / kBombs / kKeys, the root
+  guarded while bigCounts()). maxhp 0-999: up to 12 through ups[22] (both arrays); past 12 the console keeps
+  `s_mhpOvr` and an H_FRAME hook (after onEnterFrame, which recomputes mhp from the items and caps it at 12) writes
+  it back, with the player guarded so the game's hp clamp to that 12 is refused. Stat ranges widened (tears to 30,
+  damage to 999, range to 100...). `spawn` takes the count first and pickups in the plural ("spawn 3 pennies"),
+  and items past 99 (5.1001, then `it` and the pedestal's d.d.d.d frame set). New command `mod` (mods / options /
+  opt): lists the mods, shows a mod's options with their notes (from its .mod file), turns one on / off and
+  changes an option, for the session only (modFind: id or name, exact or a unique prefix). StatOn shows the
+  console's tears too. The original game's `stage`: hud.chaps lagged one floor after newstart, set from levn.
+- Itemnomicon's collection note (option `collection`, default 1): while the menus show, `_root.showoff` is the
+  collection slot pointed at (the game's own: its frame, 201 an empty slot; itt shows the same frame), The Gone /
+  Bumba items come from goneCollectionHover() (set by their collection code the same tick). The note is a clip on
+  the sheet (_root.men.men) with the inverse of the sheet's world matrix (stage coordinates, rebuilt every tick: the
+  board slides): the large picture's paper (the smallest clip of the sheet around itt; the last of a paper and its
+  shadow) copied twice over an opaque back, stretched under that paper, turned 2 degrees, with the description in
+  the menus' marker (synthHandText; ',' '+' ';' added to menuui_caps.inc). Its width stops at what the screen shows
+  (WideSaac on a wide window: the sheet's sides). Long descriptions get smaller writing (17 down to 12 px).
+- Collection: the mods' items on the page are grey copies of their coloured pictures (greyClone / mapClone: shapes'
+  fills, lines and gradients through greyArgb - luminance x0.55 + 98, the sheet's soft greys -, the clips' colour
+  transforms averaged, an inverting one kept as is); the large picture pointed at stays in colour. Penny Shot's
+  coin at 0.56 of the item size (pedestal, HUD, collection), Piggy Bomb from the given pixel art only (kPiggyPx).
+- Starting items (The Gone's Spirit of the Night, Bumba's Mom's Contact): giveStartItem calls powerlevel with
+  a.fra 0 (no jingle, as the game's own in a room's first images), then puts the player's clip back on frame 1 (no
+  hold-up pose) and hides the name banners (hud.st1, _root.st2). A Retry used to show them. stripD6: Isaac's D6,
+  which the game gives again on a Retry after the run has begun, is taken while held in the run's first 15
+  seconds, and 105 is kept out of _root.cols (the pause screen's list).
+- Negative Isaac: its shield went on when _root.pilc went from the card to nothing - also when a new run cleared it
+  (newstats) after one ended holding the card. effectsTick now takes the card / active item as they are on its
+  first tick after the menus (a gap of more than 3 ticks) or a new run serial.
+- Bumba: damage x1.1 (was x1.25), coins x1.6 (nickel x3.2, dime x6; were x1.8, x4, x8), one shot in two paid,
+  half of the coins' kills drop a coin (a third of the friend's; a nickel's or a dime's always), the drop a nickel
+  1 in 8 and of those a dime 1 in 10; spidcol (Mom's Contact's freeze, 1 in 5 per hit) wrapped to run half the
+  time in his runs. Body x1.4, 10 units lower (standing on the player's shadow); the bow (putBow, now -0.2 rad) on
+  him in a clip with the body's matrix, and on his portrait (shapes mapped: light to the portraits' fill, dark
+  lines x0.8). His portrait's drawing is a mapClone of the sketch with its dark colours x0.8, as the other
+  portraits' lines. Locked: no darkening (only The Gone is drawn dark); "LOCKED" gets the inverse of the portrait's
+  colour transform, so it is the others' grey. No mound when he dies (only the clods). Bumba Friend: swapDepths to
+  the game's own depth for balls, round(yp) * 100 + 10030 + 99, so the player is drawn over him when he is above.
+
+## v1.8: fourth round (Bumba's own look, secret coin tiers, the collection's hover)
+- Bumba's look (bumbaLookBuild / bumbaLookPose, mod_bumba.inc): the owner's own pictures, pixel for pixel
+  (mod_bumba_art.inc: runs of one colour each, facing right - mirrored for left - and from behind; 94 x 108 at 0.5
+  unit a pixel; a first redrawn version was refused), plus the coloured bow, in the player's units, feet (the hitbox, the player's origin) at 0, 0 - Isaac's own parts measured in play: head
+  -44..-9, body down to +8 -, so the shadow ("sh", y +2.5) is where Isaac's is. Clips "sh", "v" (the picture "r" or "k" from
+  behind, with their bows "br" / "bk"; mirrored for left, a small bob while walking). (A bitmap fill was tried
+  first: the synthesized BitmapDef didn't draw.) The head follows the game's own hidden head, player.d.d.d.d: frames 1-4 down /
+  right / up / left, 5-8 the same while shooting (frame 1 is also standing still): right or down -> right, left ->
+  left, up -> behind (bow on the left), for 12 ticks after a shot; otherwise where the body faces (xbew). Bumba
+  Friend uses the same look at 0.62, his head following his own last shot (s_friendShotDir); the item's picture and
+  Bumba's secret card too (greyify for the grey ones). The old bowOn / bumDrawing are gone.
+- bowShape(w, sketch, lwAbs): the coloured bow's outline 0.16 w (was 0.11). On the portrait the bow is drawn with
+  an outline 0.15 w wide in the portrait's own line colour: the sketch draws its lines as fills of black at 35%
+  (0x5a000000), so the bow's outline is that grey made solid on the portrait fill (overlapping parts don't darken).
+- Coin tiers (coinTier, for Bumba and Penny Shot, not shown anywhere): 0-20 coins: one shot in three paid, a dime
+  shot 1 in 70, 3 kills in 4 drop a coin (his and his friend's), and a cleared room (shutdoor and ashut 0 after
+  having been shut, roomRewardTick) leaves a coin in its middle half the time; 21-40: one in two paid, a kill's
+  nickel is a dime 3 times in 10; 41-75: one in two (as before); 76+: every shot paid. Coins x1.3 (kCoinDmg 2.08 /
+  4.16 / 7.8).
+- Piggy Bomb: the given 32 x 32 pixel art, orange now (same layout; palette from the picture, white = transparent).
+- Collection: the mod items' red tint when pointed at was ours: removed. The hand cursor (menuui g_hand) also
+  shows over the mods' extra slots (menuSetExtras rects); The Gone clears its slots when the collection's last page
+  is not shown (collectionOff), so no stale rectangle stays for the controller or the cursor.
+- Last touch: Bumba drawn at 80% and his hitbox too (the game's touch distance is sizes[s1] + sizes[s2], a room
+  clip's array: sizes[1], the player's, set to 80% of its value in each room of his runs); speed +0.05 (was +0.15);
+  coin tears within 60 px of the player are swapped just over his depth, so walking the way he shoots doesn't hide
+  them under his body.
+
+## v1.8: closing touches
+- Bumba's bow mirrored (its loops rise toward the middle of his head) in play, on the portrait (putBow) and on the
+  cards. Hurt: while the game blinks the player's clip (its _alpha 0 / 100 after a hit, the 12 ticks after the last
+  blink) the owner's sad pictures (kBumbaPicH, facing right / mirrored left; from behind he has no face) replace
+  the usual ones.
+- roomRewardTick: a room pays only when it was shut with the player in it past its first 20 images (entering a
+  room gave a coin: shutdoor read before the room had set it). With 20 coins or fewer: a dime at each floor's first
+  room, one or two nickels on entering its boss room (_root.lev == _root.bossl, once a floor).
+- Bumba's cards (cardPencil): the grey pictures (greyify, 98-238) mapped on the card's ink so the black outline
+  is the ink and the rest pale, as the game's pencil cards.
+- GenesisConsole: `charge always` keeps _root.itc at 1 every tick, `charge normal` stops it.
+
+## v1.8: last round (Bumba's coin economy, the pools, Quick Reset, the map's press)
+- Pools (itemsTick): ittt is the treasure rooms' pool, ittt7 the devil's, ittt3 the secret rooms' (giveit: lev == hide).
+  Penny Shot goes into ittt7 and ittt3; the game's itz prices a devil item it doesn't list as dear at one heart
+  (d.d frame 9; ???: frame 11, three soul hearts). Piggy Bomb and Bumba Friend stay in ittt.
+- Coins: pickCoin - a penny, nickel or dime as likely among those affordable, paid in full; kCoinDmg 1.1 / 1.4 / 1.8,
+  kCoinDelay 1.2 / 1.5 / 2.0 times the tear delay. A kill always drops rollDrop(col) (a penny's 1 in 8 a nickel, a
+  nickel's 1 in 10 a dime). A paid coin that ends without an enemy touch (ballhit marks __bhit) drops its coin where
+  it ended (__bx / __by of its last image, freeSpot: inside 70-570 x 170-410, off tiles where levz isn't 0, rings of
+  20 px around). Those dropped coins (dropTemp) live 150 ticks, blink the last 50, then done + s -20 (the game takes
+  balls with s below -10 away); they are taken out of _root.levit[lev] (the game rewrites it every image from the
+  room's pickups), also from the room just left. Piggy Bomb's coins stay (Drop.temp false).
+- Floor coins (floorCoinsTick): marks in _root.levsav[900] / [901] - levsav is made again for each floor and saved by
+  Continuum, so a resumed run doesn't get them twice.
+- Treasure rooms (lev == boner / boner2): pedestals (d frame 10) cost 25 cents while coinPrices(); paid in the
+  balljunk wrapper, the pedestal then marked __bpaid (a swapped active item comes back free). The label is the shop's
+  15-cent label (the pedestal sprite's frame 15, clip "d", sub-frame 4) redrawn as 25, put as the pedestal's extra
+  with that place's matrix.
+- Bumba Friend: every 22 ticks scaled by the coin's delay, 0.9 x the player's coin damage, paid by the player one time
+  in two (free ones neither pay nor drop on a miss).
+- Good Saac Quick Reset: g_player.keys E + R, or P held (keyboard P, Start / +, the touch pause button), or
+  g_padQuickReset (main.cpp: both SDL triggers past 8000, Switch ZL + ZR): a black clip on _root over 75 ticks, then
+  the death screen's Retry (a.unpause, moveon, levz / door undefined, newstart(true), "reset"); the game's own R
+  restart (a.resee > 30) is held at 0 while E is down too.
+- Good Saac teleport: the game's own mouse listener sets a.md (Isaac shoots toward the pointer) on a press it sees;
+  a press on the map that it saw, with the release taken by the map, left md on. tpMouse now takes every press on the
+  map (a room or the map's rectangle) and its release, wherever, and never one that started elsewhere.
+- Bumba's own drawing hides the player's body (bo) and head (d) - but not what the game draws in them that isn't
+  Isaac: the item held up ("it"), Technology's laser ("l") and Brimstone's beam ("z"), both in the head's eye clip
+  (d.d.d). Before, the laser and the beam were hidden with the head (an invisible laser, issue of v1.8.0).
+- Coins and the items' tints (Chocolate Milk, Mom's Contact...): the tint is taken off the tear's clips in the
+  snapshot (SnapOv cx = its inverse, so the drawn transform is plain) instead of an inverse on the coin, which
+  overflowed when a multiplier was near 0.
+- Last numbers: Bumba starts with 40 coins. A paid coin touching an enemy drops its own coin 22-36 px from the hit
+  (__bhitdrop: once per coin, piercing or not), a temporary one; the kill drop comes on top. The floor's dime and the
+  boss room's nickels go on free places at random (90-550 x 185-395, then freeSpot); the nickels are temporary, the
+  dime stays.
+- One coin a shot: the kill drop is gone; a paid coin drops itself once, near its first enemy or where it ended. Free
+  coins (Bumba Friend's unpaid shots) drop nothing. rollDrop is only Piggy Bomb's now.
+- Coins again (the last word): Bumba starts with 20. One coin per paid shot, the first of: a miss (where it ended);
+  a hurt (the enemy's hp went down in ballhit - its touch also comes for tears passing an enemy that takes nothing:
+  not a hit) - the same coin 24-38 px from the enemy; a kill - rollDrop(col) where the enemy died, instead.
+- Good Saac 1.7, Discord Rich Presence (rt/discord_rpc.cpp): Discord's local IPC without a library - a Unix socket
+  ($XDG_RUNTIME_DIR, $TMPDIR, $TMP, $TEMP, /tmp, and Flatpak's / Snap's folders; discord-ipc-0..9) or a named pipe on
+  Windows; frames of opcode + length + JSON, a handshake {v:1, client_id} then SET_ACTIVITY with the process id. A
+  thread of its own: the game hands over details / state / start (presenceTick, once a second); Discord is told at most
+  every 15 s, looked for again every 20 s, and let go when the game stops saying anything for 6 s (Good Saac turned
+  off). ISAAC_DISCORD_FAST=1 (tests) sends at once. The project's application, "Isaac Recomp" (ID
+  1578530066705551533; no option to change it): an application ID is public (Discord shows it with any
+  presence); its secret and bot token are private and never used - Rich Presence over IPC needs only the ID. Text: "In the menus" + the edition; "Playing as X" / "Died as X" + the
+  floor (hud.chaps); in a challenge "Challenge: name" (Eternal / WotL: chala 1-10) or "Custom challenge: name"
+  (Challenge Lab), with the character and the floor; the run's start time.
+- Coins stronger: kCoinDmg 2.2 / 3.6 / 5.0 (twice the damage, the gaps wider).
+  Dropped coins live 360 ticks (12 s), blinking the last 120. coincol is wrapped
+  (wBCoincol) while coins are shot: every coin plays pennypickup.mp and gives its value without the game's st22
+  text ("a Nickel" / "a Dime"). stripD6 also clears _root.colit when it is the D6 (105) and _root.it isn't: Retry's
+  newstart sets colit from highs.it, and the pause screen's list shows colit with cols.
+- Closing 1.8.0. Boss intro / floor transition pictures (cardsTick, mod_thegone.cpp; the art in mod_cards_art.inc as
+  PNG, decoded with stb_image into a BitmapData attached to a detached clip): _root.d on root frames 3 (cuts) / 4
+  (bosscuts); its character clips (Eternal 7068 art + 6023 name / 7064's 6853; WotL 6988 + 5948 / 6773; OG 4535 +
+  5320 / 4537) get hideKids + extra. Isaac's art clip holds the puddle (6086) and him at 70.57 % from x 69.75; the
+  transition's holds only him at 100 % from x 4.2: there the picture without its puddle (its own PNG). Pictures are
+  1080p-stage pixels (x 1/2.25), the art 300.8 units wide from 0, bottom at 142.8; the name from x -4.3, middle 20.5.
+  Matting of the art (black background, black outlines): the light fill, and near-black within 34 px of it, are the
+  character; the puddle's alpha from its brightness (/28).
+- Coins: every tear of a shot is paid on its own (processShot; the first tear's coin sets the delay), dry once
+  unpaid. pickCoin weights 70 / 22 / 8 among the affordable. Temp coins 300 ticks (10 s), blinking the last 150.
+  freeSpot also keeps out of living enemies' touch (sizes[s] + the player's + 12; rings up to 240 px). Floor coin by
+  coins (<20 dime, <=40 nickel, else a penny half the time), boss room (<25 three nickels, <=50 one, else a penny,
+  1 in 8 a dime); floorCoinsTick's room key is a + lev. Bumba starts with 5. Charged: Brimstone (ups 118) /
+  Chocolate Milk (ups 69) with a.chaf set and fra - chaf >= 36 / 40: the sad pose, no blink.
+- Character select art (the author's, mod_select_art.inc; pngBitmap / pngChild in mod_thegone.cpp: PNG -> BitmapData,
+  attached to a clip of its own): the ring portraits are a clip with "n" (as drawn) and "l" (locked) children, fitted
+  to Isaac's portrait bounds (frameBounds of i0, frame 1: 95 % of his height, his feet's line, centred), the ghost
+  colouring gone; g_xPB keeps their bounds for the "LOCKED" label. Cards: the name and item rows as pictures, placed
+  as on the author's card against the stats row (still the game's icons + tallies). Isaac's card, in inc units: stats
+  row x 0-183.6 from y 40.15, his name 53.0-140.2 (centre 96.6), Magdalene's 111.7 wide (the names are kept within it).
+  Rendering a sprite alone for reference: debug "showsprite <id> <frame> <x> <y> <scale> <rrggbb>" (root is 2.25).
+- Discord: the handshake waits for Discord's READY (5 s) before any activity, and Discord's answers are read as frames:
+  a close (op 2) or an ERROR event goes to the log with its message and code. The log, on stderr: found or not, READY and the signed-in
+  user, what is shown, refusals, a lost connection. The time shown is the session's (since the game opened), menus too.

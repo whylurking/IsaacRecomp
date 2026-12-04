@@ -43,6 +43,7 @@
 #include <cmath>
 
 namespace fl {
+extern std::atomic<bool> g_padQuickReset;   // (mod_goodsaac.cpp: Quick Reset's ZL + ZR)
 extern bool g_rngSeedFixed;
 extern bool g_autoAim;
 int autoAimKey();
@@ -57,9 +58,10 @@ void rasterMemStats();
 int rasterThreads();
 void audioDumpTick(const char*);
 void audioDumpClose();
+void audioDriverChosen(bool chosen);
 extern std::string g_savePath;
 extern bool g_mouseHidden;
-int recompTouchTargets(float out[4][4]);
+int recompTouchTargets(float out[5][4]);
 void applyLoadPatches(); void recompPatchesTick(); void recompFullscreenChanged(bool full); bool recompInGameplay(bool* inGame);
 extern std::atomic<int> g_fullscreenRequest; extern std::atomic<bool> g_isFullscreen;
 void renderFinish();
@@ -107,6 +109,7 @@ static int asciiOf(SDL_Keycode k, bool shift) {
 // ---- configuration
 struct Config {
     std::string swf, game; bool fullscreen = true; bool vsync = true; int width = 1440, height = 1080; int volume = 100;
+    std::string audioDriver;   // (audio_driver: SDL's audio back end, e.g. Android's "aaudio" / "opensles"; empty: SDL's choice)
     bool smooth = true; bool filters = true; int cacheMB = fl::g_lim.defaultCacheMB;
     bool gpuSync = !fl::kIsSwitch && !fl::kIsAndroid;   // glFinish after presenting: on Switch/Android it prevents CPU/GPU overlap
     bool lowLatency = true;          // (without gpu_sync) never leave more than one frame queued on the GPU
@@ -180,6 +183,7 @@ static void loadConfig(const std::string& path, Config& c) {
         int n = atoi(v.c_str());
         if (k == "swf") c.swf = v; else if (k == "game" || k == "juego") c.game = v; else if (k == "fullscreen") c.fullscreen = n; else if (k == "vsync") c.vsync = n;
         else if (k == "width") c.width = n; else if (k == "height") c.height = n; else if (k == "volume") c.volume = n;
+        else if (k == "audio_driver") c.audioDriver = v;
         else if (k == "smooth") c.smooth = n; else if (k == "filters") c.filters = n; else if (k == "cache_mb") c.cacheMB = n; else if (k == "gpu_sync") c.gpuSync = n; else if (k == "low_latency") c.lowLatency = n; else if (k == "interp_lead") c.interpLead = std::max(0.0, std::min(0.5, atof(v.c_str())));
         else if (k == "performance") c.performance = n; else if (k == "touch_controls") c.touchControls = n;
         else if (k == "joystick_acceleration") c.joystickAcceleration = n;
@@ -659,6 +663,14 @@ int main(int argc, char** argv) {
     const bool wantAudio = (sdlFlags & SDL_INIT_AUDIO) != 0;
     sdlFlags &= ~(Uint32)SDL_INIT_AUDIO;
     if (SDL_Init(sdlFlags) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    if (wantAudio && !cfg.audioDriver.empty() && cfg.audioDriver != "auto") {   // (isaac.ini audio_driver: aaudio / opensles on Android)
+        std::string d = cfg.audioDriver;
+        for (auto& ch : d) ch = (char)tolower((unsigned char)ch);
+        if (d == "aaudio") d = "AAudio"; else if (d == "opensles" || d == "opensl") d = "openslES";
+        SDL_SetHint(SDL_HINT_AUDIODRIVER, d.c_str());
+        fl::audioDriverChosen(true);
+        logf("audio: back end %s (isaac.ini)\n", d.c_str());
+    }
     if (wantAudio && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) logf("audio: SDL couldn't start its audio (%s)\n", SDL_GetError());
     if (found.empty()) {
 #if defined(__ANDROID__)
@@ -985,8 +997,11 @@ int main(int argc, char** argv) {
         bool sawKeyboard = false;
         bool navActive = false;                  // the logic thread is showing the outline
         int dpadDir = -1, stickNavDir = -1, lastNavDir = -1; double navNext = 0;   // held direction (auto-repeat)
+        bool seedTextOn = false; double seedIgnoreText = 0;   // (Flash Seed: typing into its note on PC)
+        int seedPrompt = fl::SEED_PROMPT_KEY;                 // (... and what its note says)
         auto navSink = [&](int code) {
             if (wiz.isOpen()) { wiz.nav(code); return; }
+            if (fl::seedEntryOpen()) { fl::seedNav(code); return; }   // (Flash Seed's note: the wheel, OK, back)
             pushIn({5, code, 0, false, 0, 0}); navActive = true;
         };
         auto navOff = [&]() { if (navActive) { pushIn({5, NAV_OFF, 0, false, 0, 0}); navActive = false; } };
@@ -1084,7 +1099,7 @@ int main(int argc, char** argv) {
                 menuUiFill(*snap);
                 snap->time = target; snap->logicMs = (nowSec() - t0) * 1000.0;
                 snap->entities = entityCount(); snap->mouseHidden = g_mouseHidden; snap->gameplay = recompInGameplay(&snap->inGame);
-                if (touchUI) snap->touchMask = recompTouchTargets(snap->touchRects);
+                if (touchUI || fl::kIsSwitch) snap->touchMask = recompTouchTargets(snap->touchRects);
                 bool lastTick = maxFrames >= 0 && (int)g_player.tick >= maxFrames;
                 snap->quit = g_player.quit || lastTick;
                 snap->pubDelay = nowSec() - target;
@@ -1152,6 +1167,23 @@ int main(int argc, char** argv) {
             }
             return -1;
         };
+        // Flash Seed on Switch: the console's keyboard, eight letters and digits at most (what it gives replaces the seed)
+        auto seedKeyboard = [&]() {
+#ifdef __SWITCH__
+            SwkbdConfig kbd;
+            if (R_FAILED(swkbdCreate(&kbd, 0))) return;
+            swkbdConfigMakePresetDefault(&kbd);
+            swkbdConfigSetType(&kbd, SwkbdType_QWERTY);
+            swkbdConfigSetKeySetDisableBitmask(&kbd, SwkbdKeyDisableBitmask_Space | SwkbdKeyDisableBitmask_At | SwkbdKeyDisableBitmask_Percent | SwkbdKeyDisableBitmask_ForwardSlash | SwkbdKeyDisableBitmask_Backslash);
+            swkbdConfigSetStringLenMax(&kbd, 8);
+            swkbdConfigSetHeaderText(&kbd, "Seed");
+            swkbdConfigSetGuideText(&kbd, "8 letters and digits");
+            char out[64] = {};
+            releaseAllKeys();
+            if (R_SUCCEEDED(swkbdShow(&kbd, out, sizeof out))) fl::seedReplace(out);
+            swkbdClose(&kbd);
+#endif
+        };
         auto padPoll = [&]() {
             padUpdate(&pad);
             u64 b = padGetButtons(&pad), bDown = padGetButtonsDown(&pad);
@@ -1211,9 +1243,19 @@ int main(int argc, char** argv) {
                     }
                     return;
                 }
+                if (fl::seedEntryOpen()) {   // Flash Seed's note: D-pad / stick the wheel, A OK, B back, Y the keyboard, X clear
+                    for (size_t i = 0; i < N; i++) release(i);
+                    if (bDown & (HidNpadButton_A | HidNpadButton_Plus)) navSink(NAV_CONFIRM);
+                    else if (bDown & (HidNpadButton_B | HidNpadButton_Minus)) navSink(NAV_BACK);
+                    else if (bDown & HidNpadButton_Y) seedKeyboard();
+                    else if (bDown & HidNpadButton_X) fl::seedKey(fl::SK_CLEAR);
+                    return;
+                }
+                if ((bDown & HidNpadButton_Y) && fl::seedNoteShown() && !inGame) { fl::seedOpen(); seedKeyboard(); return; }
                 if (bDown & HidNpadButton_A) navSink(NAV_CONFIRM);
                 else if (bDown & HidNpadButton_B) navSink(NAV_BACK);
             }
+            fl::g_padQuickReset = (b & HidNpadButton_ZL) && (b & HidNpadButton_ZR);   // (Good Saac's Quick Reset)
             // ZR held for 5 s in gameplay: restart (the game restarts when R is held for 1 s), unless ZR was rebound
             {
                 static double zrSince = -1, rUntil = -1;
@@ -1427,10 +1469,32 @@ int main(int argc, char** argv) {
         };
         auto pollInput = [&]() {
             if (conShown && !fl::genesisOpen()) { conShown = false; SDL_StopTextInput(); }   // (closed by a command / the run ended)
+            {   // Flash Seed: how its note says to choose a seed (a controller's left button, a tap, E), and typing on PC
+                static double nextCheck = 0;
+                double now = nowSec();
+                if (now >= nextCheck) {
+                    nextCheck = now + 0.5;
+                    int p = fl::SEED_PROMPT_KEY;
+                    if (kIsSwitch) p = fl::SEED_PROMPT_NINTENDO;
+                    else if (anyController()) {
+                        p = fl::SEED_PROMPT_XBOX;
+                        for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) {
+                            SDL_GameControllerType t = SDL_GameControllerTypeForIndex(i);
+                            if (t == SDL_CONTROLLER_TYPE_PS3 || t == SDL_CONTROLLER_TYPE_PS4 || t == SDL_CONTROLLER_TYPE_PS5) p = fl::SEED_PROMPT_PS;
+                            else if (t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO) p = fl::SEED_PROMPT_NINTENDO;
+                            break;
+                        }
+                    } else if (kIsAndroid || touchUI) p = fl::SEED_PROMPT_TAP;
+                    fl::seedSetPrompt(p); seedPrompt = p;
+                }
+                bool want = fl::seedEntryOpen() && !kIsSwitch && !kIsAndroid;   // (Android: the arrows, no on-screen keyboard)
+                if (want != seedTextOn) { seedTextOn = want; if (want) SDL_StartTextInput(); else if (!conShown) SDL_StopTextInput(); }
+            }
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
                 switch (e.type) {
                     case SDL_TEXTINPUT:
+                        if (fl::seedEntryOpen()) { if (nowSec() >= seedIgnoreText) fl::seedText(e.text.text); break; }   // (Flash Seed)
                         if (conOn && fl::genesisOpen() && nowSec() >= conIgnoreText) {
                             fl::genesisText(e.text.text);
 #ifdef __SWITCH__
@@ -1508,7 +1572,7 @@ int main(int argc, char** argv) {
                     case SDL_KEYDOWN: case SDL_KEYUP: {
                         bool down = e.type == SDL_KEYDOWN; SDL_Keycode sym = e.key.keysym.sym;
                         if (sym == SDLK_AC_BACK && conOn && fl::genesisOpen()) { if (down && !e.key.repeat) conClose(); break; }
-                        if (sym == SDLK_AC_BACK) { if (down && !e.key.repeat) { if (wiz.isOpen()) wiz.nav(NAV_BACK); else backKey(); } break; }
+                        if (sym == SDLK_AC_BACK) { if (down && !e.key.repeat) { if (wiz.isOpen()) wiz.nav(NAV_BACK); else if (fl::seedEntryOpen()) fl::seedKey(fl::SK_CANCEL); else backKey(); } break; }
                         if (down && !e.key.repeat && (sym == SDLK_F11 || (sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)))) {
                             bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
                             setFullscreen(!fs); pushIn({3, 0, 0, !fs, 0, 0}); break;
@@ -1537,6 +1601,24 @@ int main(int argc, char** argv) {
                             break;
                         }
                         if (conOn && down && !e.key.repeat && e.key.keysym.scancode == conKey && conCanOpen()) { conOpen(); break; }
+                        if (fl::seedEntryOpen()) {   // Flash Seed's note: every key goes to it (the characters come as text)
+                            if (!down) { auto it = kbSent.find(e.key.keysym.scancode); if (it != kbSent.end()) { if (it->second) keySrc(SRC_KEYBOARD, it->second, false); kbSent.erase(it); } break; }
+                            switch (sym) {
+                                case SDLK_RETURN: case SDLK_KP_ENTER: if (!e.key.repeat) fl::seedKey(fl::SK_CONFIRM); break;
+                                case SDLK_ESCAPE: if (!e.key.repeat) fl::seedKey(fl::SK_CANCEL); break;
+                                case SDLK_BACKSPACE: fl::seedKey(fl::SK_BACKSPACE); break;
+                                case SDLK_DELETE: fl::seedKey(fl::SK_DELETE); break;
+                                case SDLK_LEFT: fl::seedKey(fl::SK_LEFT); break;
+                                case SDLK_RIGHT: fl::seedKey(fl::SK_RIGHT); break;
+                                case SDLK_UP: fl::seedKey(fl::SK_UP); break;
+                                case SDLK_DOWN: fl::seedKey(fl::SK_DOWN); break;
+                                default:   // (no text input here - Android's keyboards: the key itself)
+                                    if (!SDL_IsTextInputActive() && ((sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9))) fl::seedText(std::string(1, (char)sym));
+                                    break;
+                            }
+                            break;
+                        }
+                        if (down && !e.key.repeat && sym == SDLK_e && fl::seedNoteShown() && !ctxNow().inGame) { fl::seedOpen(); seedIgnoreText = nowSec() + 0.08; break; }   // (Flash Seed)
                         if (down && !e.key.repeat && sym == SDLK_m && fl::wideMinimapAvailable() && kbActionOf(SDLK_m) < 0) { fl::wideToggleMinimap(); break; }   // (WideSaac's Minimap+)
                         if (wiz.isOpen()) {
                             if (!down) break;
@@ -1592,7 +1674,17 @@ int main(int argc, char** argv) {
                         static SDL_FingerID active = -1;
                         const Snapshot* cs = renderCurrent();
                         bool play = cs && cs->gameplay;
-                        if (e.type == SDL_FINGERDOWN) { if (active != -1 || play) break; active = e.tfinger.fingerId; }
+                        if (e.type == SDL_FINGERDOWN) {
+                            if (active != -1) break;
+                            if (play) {   // (in play only Good Saac's map takes a tap: Teleport to Room)
+                                if (!cs || !(cs->touchMask & 16)) break;
+                                int dw0, dh0; SDL_GL_GetDrawableSize(win, &dw0, &dh0);
+                                double qx, qy; stagePoint(e.tfinger.x * dw0, e.tfinger.y * dh0, qx, qy);
+                                const float* r = cs->touchRects[4];
+                                if (!(qx >= r[0] && qx <= r[2] && qy >= r[1] && qy <= r[3])) break;
+                            }
+                            active = e.tfinger.fingerId;
+                        }
                         else if (e.tfinger.fingerId != active) break;
                         int dw, dh; SDL_GL_GetDrawableSize(win, &dw, &dh);
                         double sx, sy; stagePoint(e.tfinger.x * dw, e.tfinger.y * dh, sx, sy);
@@ -1639,6 +1731,17 @@ int main(int argc, char** argv) {
                             break;
                         }
                         if (conOn && d && btn == SDL_CONTROLLER_BUTTON_BACK && conCanOpen()) { conOpen(); break; }
+                        if (fl::seedEntryOpen()) {   // Flash Seed's note: D-pad / stick the wheel, A OK, B back, X (the left button) clear
+                            if (!d) { if (dpad >= 0) { navDpad[dpad] = false; if (dpadDir == dpad) dpadDir = -1; } }
+                            else if (dpad >= 0) { navDpad[dpad] = true; dpadDir = dpad; }
+                            else if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) navSink(NAV_CONFIRM);
+                            else if (btn == SDL_CONTROLLER_BUTTON_B || btn == SDL_CONTROLLER_BUTTON_BACK) navSink(NAV_BACK);
+                            else if (btn == SDL_CONTROLLER_BUTTON_X) fl::seedKey(fl::SK_CLEAR);   // (Nintendo's: the X button)
+                            if (!d) { auto h = padBtnHeld.find(btn); if (h != padBtnHeld.end()) { int code = h->second; padBtnHeld.erase(h); bool still = false; for (auto& o : padBtnHeld) still |= o.second == code; if (!still) keySrc(SRC_BUTTONS, code, false); } }
+                            break;
+                        }
+                        // (Flash Seed: the left face button - SDL names Nintendo controllers' buttons by their letters: Y there)
+                        if (d && (btn == SDL_CONTROLLER_BUTTON_X || (btn == SDL_CONTROLLER_BUTTON_Y && seedPrompt == fl::SEED_PROMPT_NINTENDO)) && fl::seedNoteShown() && !ctxNow().inGame) { fl::seedOpen(); break; }
                         if (!d) {   // release: whatever the press sent
                             if (dpad >= 0) { navDpad[dpad] = false; if (dpadDir == dpad) dpadDir = -1; }
                             auto h = padBtnHeld.find(btn); if (h == padBtnHeld.end()) break;
@@ -1683,6 +1786,7 @@ int main(int argc, char** argv) {
                             case SDL_CONTROLLER_AXIS_TRIGGERLEFT: case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: {
                                 int t = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : 1;
                                 bool on = v > 8000, was = trigOn[t]; trigOn[t] = on;
+                                fl::g_padQuickReset = trigOn[0] && trigOn[1];
                                 if (on && !was) lastDevice = DEV_PAD;
                                 if (wiz.isOpen()) { if (on && !was && wiz.capturing()) wiz.capturePad(t ? PAD_RT : PAD_LT); break; }
                                 int code = on && play ? padGameCode(t ? PAD_RT : PAD_LT, t ? 32 : 'E') : 0;

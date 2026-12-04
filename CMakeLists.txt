@@ -26,13 +26,14 @@ elseif(ANDROID)
   FetchContent_MakeAvailable(SDL2)
   # SDL 2.30's AAudio backend (Android): ask for the low-latency mode (SDL doesn't; Android then picks large buffers,
   # a noticeable sound delay), and make the stream's buffer hold at least two of SDL's blocks - in low-latency mode it
-  # can be smaller than one block.
+  # can be smaller than one block. Only when the stream did get the low-latency mode: Bluetooth outputs don't have
+  # it, and their large bursts don't fit in two small blocks (issue #55: no sound, the game crawling).
   # Patched after configuring and before compiling; idempotent.
   set(_aa_funcs ${sdl2_SOURCE_DIR}/src/audio/aaudio/SDL_aaudiofuncs.h)
   set(_aa_src ${sdl2_SOURCE_DIR}/src/audio/aaudio/SDL_aaudio.c)
   file(READ ${_aa_funcs} _t)
   foreach(_f AAudioStreamBuilder_setPerformanceMode AAudioStream_setBufferSizeInFrames AAudioStream_getBufferCapacityInFrames
-             AAudioStream_getBufferSizeInFrames AAudioStream_getFramesPerBurst)
+             AAudioStream_getBufferSizeInFrames AAudioStream_getFramesPerBurst AAudioStream_getPerformanceMode)
     string(REGEX REPLACE "SDL_PROC_UNUSED\\(([^,]+), ${_f}," "SDL_PROC(\\1, ${_f}," _t "${_t}")
   endforeach()
   file(WRITE ${_aa_funcs} "${_t}")
@@ -43,9 +44,9 @@ elseif(ANDROID)
     string(REPLACE "ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, hidden);"
       "ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, hidden);\n    ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);" _t "${_t}")
     string(REPLACE "    this->spec.freq = ctx.AAudioStream_getSampleRate(private->stream);"
-      "    { int32_t want = 2 * (int32_t)this->spec.samples, cap = ctx.AAudioStream_getBufferCapacityInFrames(private->stream); if (cap > 0 && want > cap) want = cap; ctx.AAudioStream_setBufferSizeInFrames(private->stream, want); }\n    this->spec.freq = ctx.AAudioStream_getSampleRate(private->stream);" _t "${_t}")
+      "    if (ctx.AAudioStream_getPerformanceMode(private->stream) == AAUDIO_PERFORMANCE_MODE_LOW_LATENCY) { int32_t want = 2 * (int32_t)this->spec.samples, cap = ctx.AAudioStream_getBufferCapacityInFrames(private->stream), burst = ctx.AAudioStream_getFramesPerBurst(private->stream); if (burst > 0 && want < 2 * burst) want = 2 * burst; if (cap > 0 && want > cap) want = cap; ctx.AAudioStream_setBufferSizeInFrames(private->stream, want); }\n    this->spec.freq = ctx.AAudioStream_getSampleRate(private->stream);" _t "${_t}")
     string(REPLACE "        /* We handle this better in SDL3"
-      "        { int32_t want = 2 * (int32_t)device->spec.samples, cap = ctx.AAudioStream_getBufferCapacityInFrames(hidden->stream); if (cap > 0 && want > cap) want = cap; ctx.AAudioStream_setBufferSizeInFrames(hidden->stream, want); }\n        /* We handle this better in SDL3" _t "${_t}")
+      "        if (ctx.AAudioStream_getPerformanceMode(hidden->stream) == AAUDIO_PERFORMANCE_MODE_LOW_LATENCY) { int32_t want = 2 * (int32_t)device->spec.samples, cap = ctx.AAudioStream_getBufferCapacityInFrames(hidden->stream), burst = ctx.AAudioStream_getFramesPerBurst(hidden->stream); if (burst > 0 && want < 2 * burst) want = 2 * burst; if (cap > 0 && want > cap) want = cap; ctx.AAudioStream_setBufferSizeInFrames(hidden->stream, want); }\n        /* We handle this better in SDL3" _t "${_t}")
     file(WRITE ${_aa_src} "${_t}")
   endif()
   # SDL's aaudio_PlayDevice writes each block with a 1 ms timeout and drops whatever didn't fit. With the low-latency
@@ -98,6 +99,10 @@ elseif(ANDROID)
             }
             prevXRuns = xruns;
             res = done;
+        } else {
+            /* the stream failed (output changed, Bluetooth...): SDL re-opens it right after this; not as fast as
+               the thread can go - each re-open is slow work for the system's audio server (issue #55) */
+            SDL_Delay(100);
         }
     }" _t "${_t}")
     if(NOT _t MATCHES "IsaacRecomp: full writes")
@@ -151,7 +156,7 @@ file(WRITE ${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc.tmp "R\"__CLAB__(${_clab}
 configure_file(${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc.tmp ${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc COPYONLY)
 include_directories(${CMAKE_BINARY_DIR}/gen_inc)
 
-set(RT_SRC rt/core.cpp rt/display.cpp rt/builtins.cpp rt/swfload.cpp rt/raster.cpp rt/render.cpp rt/snapshot.cpp rt/patches.cpp rt/platform.cpp rt/audio.cpp rt/main.cpp rt/debug.cpp rt/touch.cpp rt/controls.cpp rt/menuui.cpp rt/mods.cpp rt/mod_staton.cpp rt/mod_genesis.cpp rt/mod_widesaac.cpp rt/mod_ui.cpp rt/mod_pilllog.cpp rt/mod_itemnomicon.cpp rt/mod_basetime.cpp rt/mod_thegone.cpp rt/mod_rainbow.cpp rt/mod_goodsaac.cpp rt/mod_continuum.cpp rt/mod_challengelab.cpp rt/mod_marksman.cpp)
+set(RT_SRC rt/core.cpp rt/display.cpp rt/builtins.cpp rt/swfload.cpp rt/raster.cpp rt/render.cpp rt/snapshot.cpp rt/patches.cpp rt/platform.cpp rt/audio.cpp rt/main.cpp rt/debug.cpp rt/touch.cpp rt/controls.cpp rt/menuui.cpp rt/mods.cpp rt/mod_staton.cpp rt/mod_genesis.cpp rt/mod_widesaac.cpp rt/mod_ui.cpp rt/mod_pilllog.cpp rt/mod_itemnomicon.cpp rt/mod_basetime.cpp rt/mod_thegone.cpp rt/mod_rainbow.cpp rt/mod_goodsaac.cpp rt/mod_continuum.cpp rt/mod_challengelab.cpp rt/mod_marksman.cpp rt/mod_flashseed.cpp rt/discord_rpc.cpp)
 if(PSP)   # own main loop and sceGu renderer
   list(REMOVE_ITEM RT_SRC rt/render.cpp rt/main.cpp rt/touch.cpp)
   list(APPEND RT_SRC rt/render_psp.cpp rt/main_psp.cpp)
@@ -222,7 +227,7 @@ elseif(NINTENDO_SWITCH)
   # .elf -> .nro (icon + hbmenu metadata)
   set(APP_TITLE "The Binding of Isaac")
   set(APP_AUTHOR "whylurking")
-  set(APP_VERSION "1.7.0")
+  set(APP_VERSION "1.8.0")
   add_custom_command(TARGET isaac POST_BUILD
     COMMAND ${DEVKITPRO}/tools/bin/nacptool --create "${APP_TITLE}" "${APP_AUTHOR}" "${APP_VERSION}" isaac.nacp
     COMMAND ${DEVKITPRO}/tools/bin/elf2nro $<TARGET_FILE:isaac> isaac.nro --icon=${CMAKE_SOURCE_DIR}/switch/icon.jpg --nacp=isaac.nacp

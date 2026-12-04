@@ -166,7 +166,7 @@
     <p>Items, trinkets, cards, enemies and bosses can be written by their number or by name, in any case and without
     punctuation: <code>give mom's knife</code>, <code>give moms knife</code> and <code>give 114</code> are the same. A part of the
     name is enough when only one thing matches (<code>give knife</code>); if several do, the console lists them with their
-    numbers. <code>find &lt;text&gt;</code> searches everything.</p>
+    numbers. <code>find &lt;text&gt;</code> searches everything. Every command has short forms (the grey words under it): <code>dmg 10</code>, <code>tear 5</code>, <code>coin 50</code>. Pickups can be written in the plural and with the count first: <code>spawn 3 pennies</code> is <code>spawn penny 3</code>.</p>
   </section>
 
   <section class="note" id="commands" aria-labelledby="h-commands">
@@ -175,36 +175,37 @@
     <div class="scroll"><table class="tbl" id="t-cmd">
       <thead><tr><th scope="col">Command</th><th scope="col">What it does</th><th scope="col">Examples</th></tr></thead>
       <tbody>
-        <tr><td class="cmd">give &lt;item&gt;<br><span class="soft">g</span></td><td>Gives you an item as if you had picked it up (with its name on screen and its effects).</td><td class="ex">give 7<br>give brimstone<br>g knife</td></tr>
-        <tr><td class="cmd">remove &lt;item&gt;<br><span class="soft">r</span></td><td>Takes one of that item away. What it gave once when picked up (hearts, pickups) stays.</td><td class="ex">remove 7</td></tr>
-        <tr><td class="cmd">spawn &lt;what&gt; [count]<br><span class="soft">s</span></td><td>Spawns next to you: an enemy or boss, a pickup, or <code>item</code>, <code>trinket</code>, <code>card</code>, <code>pill</code> + its name. Up to 20 at once. See <a href="#spawn">below</a>.</td><td class="ex">spawn gaper 3<br>spawn monstro<br>s soulheart 2<br>spawn item 105</td></tr>
-        <tr><td class="cmd">unlock</td><td>Unlocks everything (characters, items, chests... and The Gone with what he unlocks) until you close the game; it is not saved. Go back to the main menu to see it.</td><td class="ex">unlock</td></tr>
-        <tr><td class="cmd">kill<br><span class="soft">killall</span></td><td>Kills every enemy in the room.</td><td class="ex">kill</td></tr>
-        <tr><td class="cmd">god [on|off]</td><td>God mode: nothing hurts you. Devil deals still cost hearts. Without on/off it switches.</td><td class="ex">god</td></tr>
-        <tr><td class="cmd">doors [on|off]</td><td>Opens the room's doors now, as Dad's Key does. <code>doors on</code> keeps opening them in every room you enter, enemies or not.</td><td class="ex">doors<br>doors on</td></tr>
-        <tr><td class="cmd">goto &lt;room&gt;<br><span class="soft">tp</span></td><td>Teleports to a room of this floor (with the teleport animation). See <a href="#rooms">rooms</a>.</td><td class="ex">goto boss<br>tp devil</td></tr>
-        <tr><td class="cmd">stage &lt;floor&gt;</td><td>Goes to a floor by number or name. See <a href="#rooms">floors</a>.</td><td class="ex">stage 5<br>stage cellar 2<br>stage cathedral</td></tr>
-        <tr><td class="cmd">next</td><td>Goes down to the next floor.</td><td class="ex">next</td></tr>
-        <tr><td class="cmd">map</td><td>Shows the whole map of this floor, secret rooms included.</td><td class="ex">map</td></tr>
-        <tr><td class="cmd">hp &lt;hearts&gt;</td><td>Your red hearts, up to your heart containers (halves: <code>2.5</code>).</td><td class="ex">hp 2.5</td></tr>
-        <tr><td class="cmd">maxhp &lt;containers&gt;</td><td>Your heart containers (0-12).</td><td class="ex">maxhp 12</td></tr>
-        <tr><td class="cmd">soul &lt;hearts&gt;</td><td>Your soul hearts.</td><td class="ex">soul 3</td></tr>
-        <tr><td class="cmd">heal</td><td>Fills your red hearts.</td><td class="ex">heal</td></tr>
-        <tr><td class="cmd">coins / bombs / keys &lt;0-99&gt;</td><td>Sets how many you have.</td><td class="ex">coins 99<br>keys 5</td></tr>
-        <tr><td class="cmd">charge</td><td>Charges your active item.</td><td class="ex">charge</td></tr>
-        <tr><td class="cmd">speed &lt;n&gt; | reset</td><td>Fixes your speed (1 at the start), whatever your items say, until <code>reset</code>. 0.2-3.</td><td class="ex">speed 2</td></tr>
-        <tr><td class="cmd">tears &lt;n&gt; | reset</td><td>Fixes your tears: shots per second (2.73 at the start). 0.5-15.</td><td class="ex">tears 10</td></tr>
-        <tr><td class="cmd">damage &lt;n&gt; | reset</td><td>Fixes your damage (3.5 at the start). 0.1-500.</td><td class="ex">damage 50</td></tr>
-        <tr><td class="cmd">range &lt;n&gt; | reset</td><td>Fixes your range (6.5 at the start). 1-30.</td><td class="ex">range 15</td></tr>
-        <tr><td class="cmd">shotspeed &lt;n&gt; | reset</td><td>Fixes how fast your tears fly (1 at the start). 0.3-4.</td><td class="ex">shotspeed 1.5</td></tr>
-        <tr><td class="cmd">luck &lt;n&gt;</td><td>Sets your luck (Wrath of the Lamb and Eternal Edition; the original game has none).</td><td class="ex">luck 10</td></tr>
-        <tr><td class="cmd">stats</td><td>Your stats (* = fixed by the console), hearts and pickups, god mode and doors.</td><td class="ex">stats</td></tr>
-        <tr><td class="cmd">items</td><td>The items you have, with their numbers.</td><td class="ex">items</td></tr>
-        <tr><td class="cmd">find &lt;text&gt;</td><td>Searches items, trinkets, cards, enemies, bosses and pickups and shows their numbers.</td><td class="ex">find heart</td></tr>
-        <tr><td class="cmd">enemylist</td><td>Every enemy and boss the console knows by name, with its number.</td><td class="ex">enemylist</td></tr>
-        <tr><td class="cmd">help [command]<br><span class="soft">?</span></td><td>The list of commands, or how one works.</td><td class="ex">help spawn</td></tr>
-        <tr><td class="cmd">clear<br><span class="soft">cls</span></td><td>Clears the console.</td><td class="ex">clear</td></tr>
-        <tr><td class="cmd">close<br><span class="soft">exit</span></td><td>Closes the console.</td><td class="ex">close</td></tr>
+        <tr><td class="cmd">give &lt;item&gt;<br><span class="soft">g, item, add, get</span></td><td>Gives you an item as if you had picked it up (with its name on screen and its effects).</td><td class="ex">give 7<br>give brimstone<br>g knife</td></tr>
+        <tr><td class="cmd">remove &lt;item&gt;<br><span class="soft">r, rm, take, del</span></td><td>Takes one of that item away. What it gave once when picked up (hearts, pickups) stays.</td><td class="ex">remove 7</td></tr>
+        <tr><td class="cmd">spawn &lt;what&gt; [count]<br><span class="soft">s, sp, summon</span></td><td>Spawns next to you: an enemy or boss, a pickup, or <code>item</code>, <code>trinket</code>, <code>card</code>, <code>pill</code> + its name. Up to 20 at once. See <a href="#spawn">below</a>.</td><td class="ex">spawn gaper 3<br>spawn monstro<br>s soulheart 2<br>spawn item 105</td></tr>
+        <tr><td class="cmd">unlock<br><span class="soft">unlockall</span></td><td>Unlocks everything (characters, items, chests... and The Gone with what he unlocks) until you close the game; it is not saved. Go back to the main menu to see it.</td><td class="ex">unlock</td></tr>
+        <tr><td class="cmd">kill<br><span class="soft">killall, ka</span></td><td>Kills every enemy in the room.</td><td class="ex">kill</td></tr>
+        <tr><td class="cmd">god [on|off]<br><span class="soft">godmode, invincible</span></td><td>God mode: nothing hurts you. Devil deals still cost hearts. Without on/off it switches.</td><td class="ex">god</td></tr>
+        <tr><td class="cmd">doors [on|off]<br><span class="soft">door, opendoors</span></td><td>Opens the room's doors now, as Dad's Key does. <code>doors on</code> keeps opening them in every room you enter, enemies or not.</td><td class="ex">doors<br>doors on</td></tr>
+        <tr><td class="cmd">goto &lt;room&gt;<br><span class="soft">tp, room, teleport</span></td><td>Teleports to a room of this floor (with the teleport animation). See <a href="#rooms">rooms</a>.</td><td class="ex">goto boss<br>tp devil</td></tr>
+        <tr><td class="cmd">stage &lt;floor&gt;<br><span class="soft">floor, level, lvl</span></td><td>Goes to a floor by number or name. See <a href="#rooms">floors</a>.</td><td class="ex">stage 5<br>stage cellar 2<br>stage cathedral</td></tr>
+        <tr><td class="cmd">next<br><span class="soft">nextfloor, descend</span></td><td>Goes down to the next floor.</td><td class="ex">next</td></tr>
+        <tr><td class="cmd">map<br><span class="soft">reveal, fullmap</span></td><td>Shows the whole map of this floor, secret rooms included.</td><td class="ex">map</td></tr>
+        <tr><td class="cmd">hp &lt;hearts&gt;<br><span class="soft">health, hearts, red</span></td><td>Your red hearts, up to your heart containers (halves: <code>2.5</code>).</td><td class="ex">hp 2.5</td></tr>
+        <tr><td class="cmd">maxhp &lt;containers&gt;<br><span class="soft">mhp, containers, maxhearts</span></td><td>Your heart containers, 0-999. The game holds them to 12 by itself; past 12 the console keeps them (the HUD draws more rows of hearts) until you set 12 or fewer.</td><td class="ex">maxhp 12</td></tr>
+        <tr><td class="cmd">soul &lt;hearts&gt;<br><span class="soft">souls, soulhearts, armor, blue</span></td><td>Your soul hearts, 0-999.</td><td class="ex">soul 3</td></tr>
+        <tr><td class="cmd">heal<br><span class="soft">fullheal</span></td><td>Fills your red hearts.</td><td class="ex">heal</td></tr>
+        <tr><td class="cmd">coins / bombs / keys &lt;0-999&gt;<br><span class="soft">coin, money, penny; bomb; key</span></td><td>Sets how many you have. Past 99 the console keeps the number (the game would bring it back to 99) and the HUD shows three digits; spending works as usual.</td><td class="ex">coins 99<br>keys 5</td></tr>
+        <tr><td class="cmd">charge [always|normal]<br><span class="soft">recharge, battery</span></td><td>Charges your active item. <code>charge always</code> keeps it charged all the time (use it as often as you like) until <code>charge normal</code>.</td><td class="ex">charge<br>charge always<br>charge normal</td></tr>
+        <tr><td class="cmd">speed &lt;n&gt; | reset<br><span class="soft">spd, move</span></td><td>Fixes your speed (1 at the start), whatever your items say, until <code>reset</code>. 0.1-5.</td><td class="ex">speed 2</td></tr>
+        <tr><td class="cmd">tears &lt;n&gt; | reset<br><span class="soft">tear, tps, firerate, fire</span></td><td>Fixes your tears: shots per second (2.73 at the start). 0.1-30.</td><td class="ex">tears 10</td></tr>
+        <tr><td class="cmd">damage &lt;n&gt; | reset<br><span class="soft">dmg, dam, power</span></td><td>Fixes your damage (3.5 at the start). 0.1-999.</td><td class="ex">damage 50</td></tr>
+        <tr><td class="cmd">range &lt;n&gt; | reset<br><span class="soft">rng</span></td><td>Fixes your range (6.5 at the start). 1-100.</td><td class="ex">range 15</td></tr>
+        <tr><td class="cmd">shotspeed &lt;n&gt; | reset<br><span class="soft">ss, shot, sspeed</span></td><td>Fixes how fast your tears fly (1 at the start). 0.1-10.</td><td class="ex">shotspeed 1.5</td></tr>
+        <tr><td class="cmd">luck &lt;n&gt;<br><span class="soft">lck, lk</span></td><td>Sets your luck, -99 to 99 (Wrath of the Lamb and Eternal Edition; the original game has none).</td><td class="ex">luck 10</td></tr>
+        <tr><td class="cmd">stats<br><span class="soft">stat, st</span></td><td>Your stats (* = fixed by the console), hearts and pickups, god mode and doors.</td><td class="ex">stats</td></tr>
+        <tr><td class="cmd">items<br><span class="soft">inv, inventory</span></td><td>The items you have, with their numbers.</td><td class="ex">items</td></tr>
+        <tr><td class="cmd">find &lt;text&gt;<br><span class="soft">search, lookup, f</span></td><td>Searches items, trinkets, cards, enemies, bosses and pickups and shows their numbers.</td><td class="ex">find heart</td></tr>
+        <tr><td class="cmd">enemylist<br><span class="soft">enemies, monsters</span></td><td>Every enemy and boss the console knows by name, with its number.</td><td class="ex">enemylist</td></tr>
+        <tr><td class="cmd">help [command]<br><span class="soft">?, h, commands</span></td><td>The list of commands, or how one works.</td><td class="ex">help spawn</td></tr>
+        <tr><td class="cmd">mod [mod] [on|off | &lt;option&gt; &lt;value&gt;]<br><span class="soft">mods, options, opt</span></td><td>The other mods, for this session only (nothing is written to their files): <code>mod</code> lists them (on or off), <code>mod &lt;mod&gt;</code> shows its options and what they do, <code>mod &lt;mod&gt; on</code> / <code>off</code> turns it on or off, and <code>mod &lt;mod&gt; &lt;option&gt; &lt;value&gt;</code> changes an option (<code>on</code>/<code>off</code> are 1/0). Mods are named by id or name, a part of it is enough. GenesisConsole itself can't be turned off from here.</td><td class="ex">mod<br>mod goodsaac<br>mod staton off<br>mod goodsaac teleport on</td></tr>
+        <tr><td class="cmd">clear<br><span class="soft">cls, clean</span></td><td>Clears the console.</td><td class="ex">clear</td></tr>
+        <tr><td class="cmd">close<br><span class="soft">exit, quit, q</span></td><td>Closes the console.</td><td class="ex">close</td></tr>
       </tbody>
     </table></div>
   </section>

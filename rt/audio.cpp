@@ -7,6 +7,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <atomic>
+#include <cstring>
 #include <array>
 #include <string>
 #include <cctype>
@@ -299,10 +300,11 @@ static std::string bestNonController() {
     }
     return best;
 }
+static void devMix(void* u, Uint8* stream, int len);
 static bool openDevice(const std::string& name, bool quiet = false) {
     SDL_AudioSpec want{}, have{};
     // mix directly at the device's rate (one resampling step instead of ours + SDL's conversion)
-    want.freq = (kIsAndroid || kIsSwitch) ? 48000 : kRate; want.format = kIsPsp ? AUDIO_S16SYS : AUDIO_F32SYS; want.channels = 2; want.samples = kIsAndroid ? 512 : 1024; want.callback = mix;   // (Android: ~11 ms)
+    want.freq = (kIsAndroid || kIsSwitch) ? 48000 : kRate; want.format = kIsPsp ? AUDIO_S16SYS : AUDIO_F32SYS; want.channels = 2; want.samples = kIsAndroid ? 512 : 1024; want.callback = devMix;   // (Android: ~11 ms)
     SDL_AudioDeviceID d = SDL_OpenAudioDevice(name.empty() ? nullptr : name.c_str(), 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (!d) { if (!quiet) logf("audio: %s: %s\n", name.empty() ? "default device" : name.c_str(), SDL_GetError()); return false; }
     if (have.freq >= 8000 && have.freq <= 192000) g_rate = have.freq;
@@ -336,6 +338,41 @@ void audioDevicesChanged(double now) {
 // v1.7 no sound ever advanced or ended - every channel stayed busy (allocChan then drops new sounds), a Sound's
 // position stood still and onSoundComplete never came. The mixer is now run against the clock into a buffer nobody
 // hears, and a device is opened as soon as one appears.
+// Android: the output's audio thread asks for samples at the output's pace. With some Bluetooth outputs SDL's AAudio
+// stream failed again and again (issue #55: no sound and the game crawling): when the device takes far fewer samples
+// than it plays for 4 s running, SDL's other Android back end (OpenSL ES) takes over - unless isaac.ini chose one.
+static std::atomic<uint64_t> g_devFrames{0};
+static bool g_driverChosen = false, g_driverSwitched = false;
+void audioDriverChosen(bool chosen) { g_driverChosen = chosen; }
+static void devMix(void* u, Uint8* stream, int len) {
+    mix(u, stream, len);
+    g_devFrames.fetch_add((uint64_t)len / (kIsPsp ? sizeof(int16_t) * 2 : sizeof(float) * 2), std::memory_order_relaxed);
+}
+static void watchdog(double now) {
+    static const bool test = getenv("ISAAC_AUDIO_WDTEST") != nullptr;   // (testing on a desktop: always "too slow", to dummy)
+    if ((!kIsAndroid && !test) || g_driverChosen || g_driverSwitched || !g_dev) return;
+    static double t0 = -1, last = -1; static uint64_t f0 = 0; static int bad = 0;
+    if (last >= 0 && now - last > 0.5) t0 = -1;   // (the app was in the background: the main loop stood still)
+    last = now;
+    if (SDL_GetAudioDeviceStatus(g_dev) != SDL_AUDIO_PLAYING) { t0 = -1; return; }
+    uint64_t f = g_devFrames.load(std::memory_order_relaxed);
+    if (t0 < 0) { t0 = now; f0 = f; return; }
+    if (now - t0 < 2.0) return;
+    double ratio = (double)(f - f0) / ((now - t0) * g_rate);
+    t0 = now; f0 = f;
+    if (test) ratio = 0;
+    bad = ratio < 0.5 ? bad + 1 : 0;
+    if (ratio < 0.5) logf("audio: the output took %.0f%% of the samples it plays in 2 s\n", ratio * 100);
+    const char* drv = SDL_GetCurrentAudioDriver();
+    if (bad < 2 || !drv || (strcmp(drv, "AAudio") != 0 && !test)) return;
+    g_driverSwitched = true;
+    logf("audio: AAudio isn't keeping up with this output: switching to OpenSL ES (isaac.ini audio_driver = aaudio keeps AAudio)\n");
+    std::lock_guard<std::recursive_mutex> lk(g_devMu);
+    SDL_CloseAudioDevice(g_dev); g_dev = 0;
+    SDL_AudioQuit();
+    if (SDL_AudioInit(test ? "dummy" : "openslES") != 0) { logf("audio: OpenSL ES: %s\n", SDL_GetError()); SDL_AudioInit(nullptr); }
+    if (!openDevice(std::string())) g_devRetryAt = now + 3.0;
+}
 static void mixWithoutDevice(double now) {
     static double last = -1; static double acc = 0;
     if (last < 0 || now < last) { last = now; return; }
@@ -348,6 +385,7 @@ static void mixWithoutDevice(double now) {
     mix(nullptr, (Uint8*)buf.data(), bytes);
 }
 void audioDeviceTick(double now) {
+    watchdog(now);
     if (g_wantDev && !g_dev) {
         mixWithoutDevice(now);
         if (g_devRetryAt >= 0 && now >= g_devRetryAt) {

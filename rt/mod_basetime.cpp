@@ -93,7 +93,7 @@ void save() {
     fclose(f);
 }
 void finish() {
-    if (clabRunActive()) {   // (Challenge Lab: a run apart, not recorded)
+    if (clabRunActive() || seedRunApart()) {   // (Challenge Lab, a chosen seed (Flash Seed): a run apart, not recorded)
         logf("basetime: a Challenge Lab run: not recorded\n");
         s_running = false; s_result = R_NONE; s_endGame = s_endTotal = -1; s_runEnding = 0;
         return;

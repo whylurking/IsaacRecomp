@@ -7,6 +7,7 @@
 // synthesized at run time (the text in the game's own HUD font) and placed in the display list, so they are drawn,
 // scaled and layered like the rest of the game.
 #include "menuui.h"
+#include "mods.h"
 #include "core.h"
 #include "display.h"
 #include "snapshot.h"
@@ -308,6 +309,10 @@ void menuSetExtras(const char* owner, const std::vector<std::pair<DisplayObject*
     g_menuExtras.clear();
     for (auto& kv : g_extrasBy) g_menuExtras.insert(g_menuExtras.end(), kv.second.begin(), kv.second.end());
 }
+static bool extraAt(double x, double y) {
+    for (auto& e : g_menuExtras) if (e.first && e.second.valid() && x >= e.second.x0 && x <= e.second.x1 && y >= e.second.y0 && y <= e.second.y1) return true;
+    return false;
+}
 static std::vector<Cand> candidates() {
     std::vector<Cand> out;
     std::vector<ButtonObj*> bs; visibleButtons(bs);
@@ -434,10 +439,19 @@ static const Cand* defaultFocus(const std::vector<Cand>& cs) {
     for (auto& c : cs) if (!pick || area(c.r) > area(pick->r)) pick = &c;
     return pick;
 }
+// an option chosen that the game then replaces by another one in the same place (the character select's hard mode
+// note, drawn anew when turned on or off): the selection stays there, not back on the screen's first option
+static double g_keepX = 0, g_keepY = 0; static uint32_t g_keepUntil = 0;
 static const Cand* ensureFocus(const std::vector<Cand>& cs) {
     if (cs.empty()) { g_focus = nullptr; return nullptr; }
     if (const Cand* f = findFocus(cs)) return f;
-    const Cand* pick = defaultFocus(cs);
+    const Cand* pick = nullptr;
+    if (g_player.tick <= g_keepUntil && charRing()) {
+        double bd = 40 * 40;
+        for (auto& c : cs) { double d = (c.cx - g_keepX) * (c.cx - g_keepX) + (c.cy - g_keepY) * (c.cy - g_keepY); if (d < bd) { bd = d; pick = &c; } }
+        if (pick) g_keepUntil = 0;
+    }
+    if (!pick) pick = defaultFocus(cs);
     g_focus = pick->d; hover(*pick);
     return pick;
 }
@@ -534,7 +548,13 @@ void padNavEvent(int code) {
     bool fresh = !f;
     if (getenv("ISAAC_INPUT_LOG")) logf("[nav] event %d: %d candidates, focus %p %s\n", code, (int)cs.size(), (void*)g_focus, fresh ? "lost" : "kept");
     if (!f) f = ensureFocus(cs);
-    if (code == NAV_CONFIRM) { if (!fresh || cs.size() == 1) click(*f); return; }
+    if (code == NAV_CONFIRM) {
+        if (!fresh || cs.size() == 1) {
+            if (charRing()) { g_keepX = f->cx; g_keepY = f->cy; g_keepUntil = g_player.tick + 150; }
+            click(*f);
+        }
+        return;
+    }
     if (code == NAV_BACK) { goBack(cs); return; }
     if ((code == NAV_LEFT || code == NAV_RIGHT) && challengeSheetOpen()) {
         DisplayObject* t = g_challengeNavHook ? g_challengeNavHook(code == NAV_RIGHT) : nullptr;
@@ -615,8 +635,11 @@ void menuUiTick(bool gameplay, bool inGame) {
     g_hand = false;   // (no mouse)
 #else
     extern bool (*g_modHandHook)(double x, double y);
-    g_hand = !gameplay && !g_uiOpen && (topButtonAt(g_player.mouseX, g_player.mouseY) || labelHit(g_player.mouseX, g_player.mouseY)
-        || (g_modHandHook && g_modHandHook(g_player.mouseX, g_player.mouseY)));
+    extern bool (*g_modHandHook2)(double x, double y);
+    if (seedEntryOpen()) g_hand = !gameplay && g_modHandHook2 && g_modHandHook2(g_player.mouseX, g_player.mouseY);   // (Flash Seed's note over all)
+    else g_hand = !gameplay && !g_uiOpen && (topButtonAt(g_player.mouseX, g_player.mouseY) || labelHit(g_player.mouseX, g_player.mouseY)
+        || (g_modHandHook && g_modHandHook(g_player.mouseX, g_player.mouseY)) || (g_modHandHook2 && g_modHandHook2(g_player.mouseX, g_player.mouseY))
+        || extraAt(g_player.mouseX, g_player.mouseY));   // (a mod's slots: The Gone's / Bumba's items in the collection)
 #endif
     if (gameplay && !g_uiOpen) { removeLabel(); return; }
     updateRebindLabel();

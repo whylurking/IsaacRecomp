@@ -53,6 +53,8 @@ bool mapExtent(const Value& root, double& x0, double& y0, double& x1, double& y1
     x0 = toNum(V(a, "minx")); x1 = toNum(V(a, "maxxx")); y0 = toNum(V(a, "miny")); y1 = toNum(V(a, "maxy"));
     return std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1) && x1 >= x0 && y1 >= y0;
 }
+// Minimap+: where the map is drawn (_root.mapa's matrix in its parent) while it is well shown (Good Saac's clicks)
+Mat s_mapLocal; bool s_mapLocalOk = false;
 // Minimap+: where the map goes this tick (or hidden)
 void minimap(const Value& root, MovieClip* hud, bool show) {
     g_mapFade = show ? std::min(1.f, g_mapFade + 0.25f) : std::max(0.f, g_mapFade - 0.25f);
@@ -60,6 +62,7 @@ void minimap(const Value& root, MovieClip* hud, bool show) {
     DisplayObject* md = mapa.isObj() && mapa.o->isDisplay() ? (DisplayObject*)mapa.o : nullptr;
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool ok = g_mapFade > 0 && md && md->visible && hud && mapExtent(root, x0, y0, x1, y1);
+    s_mapLocalOk = false;
     if (!ok) {
         if (md) g_snapOv[md].hide = true;
         if (g_mapClip) g_mapClip->visible = false;
@@ -73,6 +76,7 @@ void minimap(const Value& root, MovieClip* hud, bool show) {
     // (Itemnomicon's card is drawn in the HUD, under the map: the map fades while it is shown)
     float under = 1 - 0.75f * itemnomiconShown();
     SnapOv& o = g_snapOv[md]; o.hasM = true; o.m = A * md->m; o.alpha = 0.72f * g_mapFade * under;
+    s_mapLocal = o.m; s_mapLocalOk = g_mapFade >= 1 && under > 0.9f;
     // the backdrop
     if (!g_mapClip || g_mapClip->removed || g_mapClip->parent != hud) {
         removeMapClip();
@@ -257,6 +261,7 @@ bool bossIntro() {
 bool wideMinimapAvailable() { return s_hyperNow.load(); }
 void wideToggleMinimap() { if (s_hyperNow.load()) s_mapWanted = !s_mapWanted.load(); }
 bool wideMinimapShown() { return s_mapWanted.load(); }
+bool wideMinimapMatrix(Mat& local) { if (!s_hyperNow.load() || !s_mapLocalOk) return false; local = s_mapLocal; return true; }
 
 bool wideHudMove(int group, Mat& m) {
     if (group < 0 || group >= WIDE_GROUPS || !g_groupOn[group]) return false;

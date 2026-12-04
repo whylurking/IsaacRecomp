@@ -56,6 +56,9 @@ void debugEval(const std::string& e) {
     if (e.compare(0, 8, "genesis ") == 0) { genesisDebug(e.substr(8)); return; }
     if (e.compare(0, 6, "gsaac ") == 0) { void goodsaacDebug(const std::string&); goodsaacDebug(e.substr(6)); return; }   // (Good Saac: babies)
     if (e.compare(0, 6, "marks ") == 0) { marksmanDebug(e.substr(6)); return; }   // (Marksman)
+    if (e.compare(0, 5, "seed ") == 0) { flashseedDebug(e.substr(5)); return; }   // (Flash Seed)
+    if (e.compare(0, 5, "gone ") == 0) { thegoneDebug(e.substr(5)); return; }   // (The Gone)
+    if (e.compare(0, 9, "goodsaac ") == 0) { goodsaacTeleportDebug(e.substr(9)); return; }   // (Good Saac: Teleport to Room)
     if (e.compare(0, 5, "clab ") == 0) { challengelabDebug(e.substr(5)); return; }   // (Challenge Lab: state, lab, std, start <n>)
     if (e.compare(0, 10, "continuum ") == 0) { continuumDebug(e.substr(10)); return; }   // (Continuum: keys, state)   // (GenesisConsole: open, type ..., a command)
     if (e.compare(0, 5, "call ") == 0) {   // call <path> <method> [numeric args...]
@@ -81,6 +84,29 @@ void debugEval(const std::string& e) {
         if (v.isObj() && v.o->kind == OK_CLIP) for (auto* k : ((MovieClip*)v.o)->kids) if (k->depth == dp) k->visible = false;
         return;
     }
+    if (e.compare(0, 11, "showsprite ") == 0) {   // showsprite <id> <frame> <x> <y> <scale> <rrggbb>: one sprite alone (testing)
+        unsigned id = 0, rgb = 0; int fr = 1; float x = 0, y = 0, sc = 1;
+        sscanf(e.c_str() + 11, "%u %d %f %f %f %x", &id, &fr, &x, &y, &sc, &rgb);
+        static DisplayObject* shown = nullptr;
+        Value rv = evalPath("_root"); if (!rv.isObj()) return;
+        MovieClip* r = (MovieClip*)rv.o;
+        if (shown) { removeObject(shown); shown = nullptr; }
+        for (DisplayObject* k : r->kids) k->visible = false;
+        g_movie.bgColor = 0xff000000u | rgb;
+        DisplayObject* d = instantiate(r, (uint16_t)id, 60000, nullptr, false);
+        if (!d) return;
+        d->visible = true; d->m = Mat(); d->m.a = d->m.d = sc; d->m.tx = x; d->m.ty = y; d->scriptXform = true;
+        if (d->kind == OK_CLIP) { Act ac{vm.globalScope, VUNDEF, vm.root, nullptr}; Value f((double)fr); callMethodK(ac, Value((Object*)d), intern("gotoAndStop"), 1, &f); runActions(); }
+        shown = d;
+        return;
+    }
+    if (e.compare(0, 8, "cxdepth ") == 0) {   // cxdepth <path> <depth> <rm> <gm> <bm> <ra> <ga> <ba>: a child's color transform (testing)
+        char path[256] = {0}; int dp = 0; float m[6] = {1, 1, 1, 0, 0, 0};
+        sscanf(e.c_str() + 8, "%255s %d %f %f %f %f %f %f", path, &dp, &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]); Value v = evalPath(path);
+        if (v.isObj() && v.o->kind == OK_CLIP) for (auto* k : ((MovieClip*)v.o)->kids) if (k->depth == dp) {
+            k->cx.rm = m[0]; k->cx.gm = m[1]; k->cx.bm = m[2]; k->cx.ra = m[3]; k->cx.ga = m[4]; k->cx.ba = m[5]; }
+        return;
+    }
     if (e.compare(0, 10, "shapeinfo ") == 0) { extern void debugShapeSubpaths(uint16_t); debugShapeSubpaths((uint16_t)atoi(e.c_str() + 10)); return; }
     if (e.compare(0, 5, "tree ") == 0) { int md = 3; char path[256] = {0}; sscanf(e.c_str() + 5, "%255s %d", path, &md); Value v = evalPath(path);
         if (v.isObj() && v.o->isDisplay()) dumpTree((DisplayObject*)v.o, 0, md); return; }
@@ -95,7 +121,7 @@ void debugEval(const std::string& e) {
         return;
     }
     if (e == "touchtargets") {   // (testing) the HUD's tappable areas (stage coordinates)
-        extern int recompTouchTargets(float out[4][4]); float r[4][4]; int m = recompTouchTargets(r);
+        extern int recompTouchTargets(float out[5][4]); float r[5][4]; int m = recompTouchTargets(r);
         for (int i = 0; i < 4; i++) if (m & (1 << i)) logf("[touch] target %d: %.0f,%.0f-%.0f,%.0f\n", i, r[i][0], r[i][1], r[i][2], r[i][3]);
         return;
     }

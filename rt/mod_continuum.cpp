@@ -42,6 +42,8 @@ extern int g_menuNavClick;                          // menuui.cpp: the click is 
 bool goneRunActive();
 extern uint32_t g_startKeyTick;   // display.cpp
 void goneResume(bool gone);
+bool bumbaRunActive();         // mod_thegone.cpp (mod_bumba.inc)
+void bumbaResume(bool bumba);
 std::string basetimeSuspend();
 void basetimeResume(const std::string& s);
 
@@ -243,8 +245,10 @@ bool saveRun(const Value& a) {
     }
     double sx, sy; spawnPoint(a, sx, sy);
     std::string head = "continuum 1\ngame " + game() + "\ngone " + (goneRunActive() ? "1" : "0") + "\n";
+    if (modActive("bumba") && bumbaRunActive()) head += "bumba 1\n";
     char b[64]; snprintf(b, sizeof b, "spawn %.0f %.0f\n", sx, sy); head += b;
     if (modActive("basetime")) head += "basetime " + basetimeSuspend() + "\n";
+    if (!seedCurrent().empty()) head += "seed " + seedCurrent() + "\n";   // (Flash Seed: the run's seed)
     head += "vars " + std::to_string(n) + " " + std::to_string(w.out.size()) + "\n";
     FILE* f = platformFopen(savePath(), "wb");
     if (!f) { logf("continuum: can't write %s\n", savePath().c_str()); return false; }
@@ -266,7 +270,7 @@ void toMenu(const Value& a) {
 }
 
 // ============================================================ the run coming back
-struct Saved { bool ok = false, gone = false; double sx = 320, sy = 280; std::string basetime, vars; int nvars = 0; };
+struct Saved { bool ok = false, gone = false, bumba = false; double sx = 320, sy = 280; std::string basetime, seed, vars; int nvars = 0; };
 Saved readSave() {
     Saved s;
     FILE* f = platformFopen(savePath(), "rb");
@@ -280,8 +284,10 @@ Saved readSave() {
         std::string line = all.substr(p, e - p); p = e + 1;
         if (line.compare(0, 5, "game ") == 0 && line.substr(5) != game()) return s;
         else if (line.compare(0, 5, "gone ") == 0) s.gone = line[5] == '1';
+        else if (line.compare(0, 6, "bumba ") == 0) s.bumba = line[6] == '1';
         else if (line.compare(0, 6, "spawn ") == 0) sscanf(line.c_str() + 6, "%lf %lf", &s.sx, &s.sy);
         else if (line.compare(0, 9, "basetime ") == 0) s.basetime = line.substr(9);
+        else if (line.compare(0, 5, "seed ") == 0) s.seed = line.substr(5);
         else if (line.compare(0, 5, "vars ") == 0) {
             size_t len = 0; sscanf(line.c_str() + 5, "%d %zu", &s.nvars, &len);
             if (p + len > all.size()) return s;
@@ -330,6 +336,7 @@ bool resumeRun() {
     S(R, "door", VUNDEF);   // (no door: the room doesn't slide in)
     S(R, "playerx", Value(s.sx)); S(R, "playery", Value(s.sy));
     S(R, "newstartt", VFALSE);
+    if (modActive("flashseed")) seedResume(s.seed);   // (its seed again, or none: saved without the mod)
     platformRemove(savePath());
     logf("continuum: run resumed (floor %g, room %g, %zu variables)\n", num(V(R, "chaps")), num(V(R, "lev")), vals.size());
     s_saved = s;
@@ -375,6 +382,7 @@ bool onRelease(ButtonObj* b) {   // (display.cpp: a click on a button, before it
     if (g_menuNavClick == 2) return false;   // (B / circle: back to the pause screen)
     if (g_menuNavClick == 0 && !onNoWord(g_player.mouseX, g_player.mouseY)) return false;   // (a click outside the word: the same)
     if (!roomClear(a)) { logf("continuum: \"No\" with enemies in the room: not saved\n"); return false; }
+    if (seedRunApart()) { logf("continuum: a run with a chosen seed (Flash Seed) is never saved\n"); return false; }
     if (!saveRun(a)) return false;
     toMenu(a);
     return true;
@@ -437,6 +445,7 @@ void continuumTick(const ModInfo&) {
     if (s_resume == 1 && frame != 5) {
         s_resume = 2;
         if (modActive("thegone")) goneResume(s_saved.gone);
+        if (modActive("bumba")) bumbaResume(s_saved.bumba);
     }
     if (s_resume == 2 && play) {
         s_resume = 0;

@@ -345,7 +345,7 @@ bool recompInGameplay(bool* inGame) {
 // coordinates, a little enlarged for fingers). Bit i of the result = target i is on screen. The three games share
 // the HUD layout: hud.cacher (coins / bombs / keys, one row each; Eternal only, the other two have the same icons
 // directly in hud), hud.it ("SPACE" box) and hud.extra (only visible while holding a pill or card).
-int recompTouchTargets(float out[4][4]) {
+int recompTouchTargets(float out[5][4]) {
     Value hud = getMemK(Value((Object*)vm.root), intern("hud"));
     if (!hud.isObj() || !hud.o->isDisplay() || !((DisplayObject*)hud.o)->visible) return 0;
     int mask = 0;
@@ -400,6 +400,9 @@ int recompTouchTargets(float out[4][4]) {
         moved(WIDE_LIFE, pr); x0 = pr.x0; y0 = pr.y0; x1 = pr.x1; y1 = pr.y1;
         out[3][0] = (float)x0; out[3][1] = (float)y0; out[3][2] = (float)x1; out[3][3] = (float)y1; mask |= 8;
     }
+    // Good Saac's Teleport to Room: the map, while a tap on it can teleport
+    RectF mr;
+    if (goodsaacMapRect(mr)) { out[4][0] = (float)mr.x0; out[4][1] = (float)mr.y0; out[4][2] = (float)mr.x1; out[4][3] = (float)mr.y1; mask |= 16; }
     return mask;
 }
 // the player toggled fullscreen with F11 / Alt+Enter (logic thread)
