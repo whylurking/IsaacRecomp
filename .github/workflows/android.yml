@@ -25,6 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle   # (keeps the downloaded libraries between runs: fewer requests to Maven Central)
 
       # Optional: a fixed signing key, so new versions install over old ones without uninstalling.
       # Add the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
@@ -46,7 +47,12 @@ jobs:
           ISAAC_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          # Maven Central sometimes answers 429 (too many requests) to GitHub's runners: try again, waiting longer
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon --stacktrace && break
+            [ $i = 3 ] && exit 1
+            echo "Build failed (try $i), retrying in $((i * 60)) s"; sleep $((i * 60))
+          done
           mkdir -p ../out
           cp app/build/outputs/apk/release/*.apk ../out/IsaacRecomp.apk
 
