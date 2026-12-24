@@ -1,4 +1,4 @@
-THE BINDING OF ISAAC — native port for Nintendo Switch (homebrew) — version 1.8.0
+THE BINDING OF ISAAC — native port for Nintendo Switch (homebrew) — version 1.9.0
 =================================================================================
 
 All three versions of the Flash game on Steam are supported: the original, Wrath of the
@@ -114,10 +114,10 @@ FILES IN sd:/switch/isaac/
     preload*.txt          graphics seen on this console that weren't in the included list
                           (preloaded next time; safe to delete)
   mods/                 the mods (.mod files), all off until you turn them on (below)
-  tools/                save_converter.html: converts saves from the Flash game (open it
-                        on a PC or phone browser), as in the PC version
-                        mod_manager.html: turns mods on and off
-                        genesis_wiki.html: what GenesisConsole can do
+  tools/                atlas.html: the web tools in one page (open it on a PC or phone
+                        browser), as in the PC version: mods on and off, Challenge Lab,
+                        run history, what GenesisConsole can do, save converter
+                        old/: the previous pages, no longer maintained
 Up to version 1.3.1 the saves were directly in sd:/switch/isaac/. Version 1.4.0 copies
 them into saves/ the first time it starts; the old files are left where they were (you
 can delete them once you've checked your progress is there).
@@ -127,7 +127,7 @@ MODS
 Mods are small optional changes in sd:/switch/isaac/mods/, all off until you turn them on.
 Which mods are on, and their options, are in sd:/switch/isaac/mods/mods.txt (written
 the first time the game starts): change "on = 0" to "on = 1" for the ones you want, with
-any text editor. Or, on a PC or phone, open tools/mod_manager.html in a browser, choose,
+any text editor. Or, on a PC or phone, open tools/atlas.html#mods in a browser, choose,
 save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
   StatOn          your stats on the left of the screen during a run (speed, tears, damage,
                   range, shot speed, luck) and the chance of a devil / angel room, as in
@@ -137,10 +137,15 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
                   type runs when you press OK), X runs the line again, Y completes it,
                   the D-pad recalls earlier commands, B or Minus close it. In handheld
                   mode, a tap with three fingers opens / closes it too. Everything it can
-                  do: tools/genesis_wiki.html. While it is on, NOTHING IS SAVED (no
+                  do: tools/atlas.html#genesis. While it is on, NOTHING IS SAVED (no
                   unlocks, achievements or statistics; your save is left as it was).
                   Its "unlock" command unlocks everything until you close the game;
                   "mod" turns the other mods on or off for the session.
+  LAQ             your own copy of the soundtrack (Danny Baranowsky's: FLAC, WAV, Ogg or
+                  MP3, any names) in sd:/switch/isaac/mods/LAQ/ plays instead of the
+                  games' mono MP3 music, in stereo and at its full quality. The first
+                  time each piece is found in your files by its sound, in the
+                  background (a few minutes on Switch); found_<game>.txt there lists it.
   WideSaac        fill = 1: the game's background instead of black bars at the
                   sides of the screen; with Hyper Zoom
                   (hyper_zoom = 1) the room fills the screen while you play, with the
@@ -181,7 +186,7 @@ save mods.txt and copy it to sd:/switch/isaac/mods/ (replacing the old one).
   Challenge Lab   up to 8 challenges of your own, on a second page of the challenge list
                   (the arrow next to Back), playable from the start and played apart
                   from your save. Make them on a computer with
-                  tools/challenge_lab_maker.html and put customchallenges.txt in
+                  tools/atlas.html#challenges and put customchallenges.txt in
                   sd:/switch/isaac/mods/. Eight challenges come with it.
   Marksman        completion marks for each character, as in Rebirth (Mom, Mom's Heart,
                   Isaac, Satan, ???), on a new note of the character select; during a
@@ -207,6 +212,6 @@ IF SOMETHING GOES WRONG
 LICENSES
 --------
 The third-party code included in the .nro (libnx, SDL2, Mesa, libdrm_nouveau, PlutoVG,
-dr_mp3, stb_image and the GCC/newlib runtime) is distributed with its licenses, which are
+dr_mp3, dr_flac, dr_wav, stb_vorbis, stb_image and the GCC/newlib runtime) is distributed with its licenses, which are
 in the "licenses" folder. The Binding of Isaac is © Edmund McMillen and Florian Himsl;
 this package does not contain any game data.

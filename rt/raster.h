@@ -25,6 +25,8 @@ ShapeDef* morphShape(const MorphDef* md, uint16_t ratio);
 // runs f(0..n-1) spread across the raster threads (and the current thread)
 void parallelFor(int n, const std::function<void(int)>& f);
 int rasterThreads();
+void atlasParallelFor(int n, const std::function<void(int)>& f);   // (the in-game Atlas's painting: a pool of its own)
+int atlasThreads();
 // role of the current thread (decides the number and placement of its helper threads)
 void setThreadRole(ThreadRole r);
 }

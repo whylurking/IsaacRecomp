@@ -1,9 +1,9 @@
-// Challenge Lab (mods/ChallengeLab.mod): up to 8 challenges of your own, made with tools/challenge_lab_maker.html
+// Challenge Lab (mods/ChallengeLab.mod): up to 8 challenges of your own, made with tools/atlas.html#challenges
 // and kept in mods/customchallenges.txt (Wrath of the Lamb and Eternal Edition: the original game has no challenges).
 //
 // The menu's challenge list (the "To Do List": _root.pauss frame 9, pos 7 of the main menu) gets an arrow on its right,
 // like the collection's: it turns the page to the Challenge Lab list, which ends with an arrow back. Each challenge
-// says where it ends (Mom, Mom's Heart, Isaac, Satan, The Chest), the character (The Gone too, with his mod on), the
+// says where it ends (Mom, Mom's Heart, Isaac, Satan, The Chest), the character (The Gone and Bumba too: their mod is turned on for the run), the
 // starting items and trinket, the rules the game's own challenges use (darkness, the labyrinth or the Lost on every
 // floor, fewer or no treasure rooms, bad luck) and, if wanted, other base stats. All of them can be played from the
 // start, and their runs are runs apart: nothing they do is kept (no unlocks, secrets, endings or statistics).
@@ -45,6 +45,7 @@ extern std::string g_modsSaveDir;
 extern DisplayObject* (*g_challengeNavHook)(bool right);   // menuui.cpp
 uint32_t continuumResumes();   // mod_continuum.cpp
 void goneHookItems(const Value& a);   // mod_thegone.cpp
+void dailyWon();   // mod_flashseed.cpp (mod_daily.inc)
 extern std::string g_modsDir;
 extern bool (*g_modMouseHook)(double x, double y, int type);   // display.cpp: before the buttons (true: taken)
 extern bool (*g_modHandHook)(double x, double y);   // display.cpp / menuui.cpp: the hand cursor
@@ -82,14 +83,15 @@ std::string trim(std::string s) {
 std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
 std::string fmtNum(double d) { char b[32]; snprintf(b, sizeof b, "%g", d); return b; }
 
+const int kDailySlot = -2;   // (the run's "slot" for Flash Seed's Daily Run: not one of the list's)
 // ============================================================ the challenges (mods/customchallenges.txt)
 enum Goal { G_MOM, G_HEART, G_ISAAC, G_SATAN, G_CHEST };
 const char* kGoalKey[] = {"mom", "moms_heart", "isaac", "satan", "the_chest"};
 const int kGoalChaps[] = {6, 8, 9, 9, 11};
 enum Treasure { T_NORMAL, T_FEWER, T_NONE };
 // characters by _root.skiner (the game's order), then the mods' (7 The Gone: Isaac without his mod)
-const char* kCharKey[] = {"isaac", "magdalene", "cain", "judas", "bluebaby", "eve", "samson", "thegone"};
-const int kChars = 8, kGone = 7;
+const char* kCharKey[] = {"isaac", "magdalene", "cain", "judas", "bluebaby", "eve", "samson", "thegone", "bumba"};
+const int kChars = 9, kGone = 7, kBumba = 8;
 const int kMaxChallenges = 8, kMaxName = 20;   // (the game's longest names: "Isaac Was Good Today", "The Doctors Revenge!")
 
 struct Chal {
@@ -145,7 +147,7 @@ void setKV(Chal& c, const std::string& key, std::string v) {
             while (q < v.size() && !isdigit((unsigned char)v[q])) q++;
             if (q >= v.size()) break;
             int id = atoi(v.c_str() + q);
-            if (((id >= 1 && id <= 198) || (id >= 230 && id <= 232)) && c.items.size() < 20) c.items.push_back(id);   // (230-232: The Gone's)
+            if (((id >= 1 && id <= 198) || (id >= 230 && id <= 235)) && c.items.size() < 20) c.items.push_back(id);   // (230-232: The Gone's, 233-235: Bumba's)
             while (q < v.size() && isdigit((unsigned char)v[q])) q++;
         }
     }
@@ -222,6 +224,7 @@ void loadList() {
 }
 // finished: "complete = 1" in that challenge's section of the file (its n-th, if the name still matches)
 void markDone(int slot, const std::string& name) {
+    if (slot == kDailySlot) { dailyWon(); return; }   // (Flash Seed's Daily Run: its own record)
     if (genesisActive()) { logf("challengelab: finished (not saved: GenesisConsole is on)\n"); return; }
     std::string text = fileText(listPath());
     if (text.empty()) return;
@@ -287,6 +290,7 @@ bool s_sep = false;
 Object* s_lk = nullptr; Object* s_ulk = nullptr;   // the unlock flags, write-guarded during the run
 bool s_ownWrite = false;       // (the mod's own changes to them)
 bool s_flagsOn = false;        // (all of them on, for the run)
+bool s_colssOwn = false;       // (the run's own collection in _root.colss)
 Value deepCopy(const Value& v, std::unordered_map<Object*, Object*>& seen) {
     if (v.t != T_OBJ) return v;
     Object* o = v.o;
@@ -334,6 +338,16 @@ void beginApart(const Chal& c) {
         int n = std::max(100, (int)((Array*)lk.o)->el.size());
         for (int i = 1; i < n; i++) { if (!truthy(arrGet(lk, i))) setFlag(lk, i); if (!truthy(arrGet(ul, i))) setFlag(ul, i); }
     }
+    // the collection, as the item pools read it (itz: an item never found is skipped one time in five, a draw of the
+    // generator): the run's own, empty as it starts, not the save's, so a run is the same whatever the player found
+    // before (the Daily Run: the same items for everyone). (Not the items held either: as a run starts from the menu,
+    // _root.ups still holds the run before's.) endApart puts the save's back.
+    if (!s_colssOwn) {
+        s_colssOwn = true;
+        Array* cs = gcNew<Array>();
+        for (int i = 0; i < 260; i++) cs->el.push_back(VUNDEF);
+        S(R, "colss", Value((Object*)cs));
+    }
 }
 void endApart() {
     if (!s_sep) return;
@@ -348,7 +362,7 @@ void endApart() {
         for (auto& p : pairs) { Value v = V(data, p[1]); if (v.isObj()) S(R, p[0], v); }
     }
     S(R, "hardmode", s_hardBefore); s_hardBefore = VUNDEF;
-    s_snap = nullptr; s_flagsOn = false;
+    s_snap = nullptr; s_flagsOn = false; s_colssOwn = false;
     if (s_lk) s_lk->guarded = 0;
     if (s_ulk) s_ulk->guarded = 0;
     s_lk = s_ulk = nullptr;
@@ -534,7 +548,7 @@ void startRun(Run& r, const Value& a) {
     goneHookItems(a);
     S(a, "gofind", VTRUE);   // (as the game gives its challenges' items)
     for (int it : c.items) {
-        if (it >= 230 && it <= 232 && !modActive("thegone")) continue;   // (The Gone's items: only with his mod on)
+        if (it >= 230 && it <= 232 && !modActive("thegone")) continue;   // (The Gone's items: with his mod on - forceModsFor turns it on)
         if (it >= 233 && (!modActive("bumba") || game() == "og")) continue;   // (Bumba's: with his)
         S(a, "lastcra", Value(-100.0)); S(p, "empty", VFALSE); S(a, "highs", p); S(p, "it", Value((double)it));
         call(a, "powerlevel", {});
@@ -793,7 +807,7 @@ void buildUi(MovieClip* sheet) {
         double w = 0;
         putName(g_ui, dp, "No challenges yet!", kRowX, kRowY[0], kInk, 1, &w);
         synthPut(g_ui, synthHandText("Make them with", 18, kInkSoft, nullptr), dp++, kRowX, kRowY[2]);
-        synthPut(g_ui, synthHandText("tools/challenge_lab_maker.html", 13, kInkSoft, nullptr), dp++, kRowX, kRowY[3]);
+        synthPut(g_ui, synthHandText("tools/atlas.html", 13, kInkSoft, nullptr), dp++, kRowX, kRowY[3]);
     }
     for (int i = 0; i < n; i++) {
         const Chal& c = g_list[i];
@@ -839,12 +853,23 @@ void setCharacter(int ch) {
     S(R, "skiner", Value((double)ch));
 }
 uint32_t s_resumes = 0;   // Continuum's resumes seen (see challengelabTick)
-void startChallenge(int i) {
-    if (i < 0 || i >= (int)g_list.size()) return;
-    Chal c = g_list[i];
+// a challenge with The Gone's or Bumba's character or items: that mod on for the run, even when it's off in mods.txt
+// (as if it were on; off again when the run ends - its unlocks and secrets stay out of the menus then)
+void forceModsFor(const Chal* c) {
+    bool gone = false, bumba = false;
+    if (c) {
+        gone = c->character == kGone; bumba = c->character == kBumba;
+        for (int it : c->items) { if (it >= 230 && it <= 232) gone = true; if (it >= 233 && it <= 235) bumba = true; }
+        if (game() == "og") bumba = false;   // (the original game has none of what he needs)
+    }
+    modForce("thegone", gone); modForce("bumba", bumba);
+}
+void startRunOf(Chal c, int slot) {
+    forceModsFor(&c);
     if (c.character == kGone && !modActive("thegone")) { logf("challengelab: The Gone's mod is off: Isaac\n"); c.character = 0; }
+    if (c.character == kBumba && (!modActive("bumba") || game() == "og")) { logf("challengelab: Bumba's mod is off: Isaac\n"); c.character = 0; }
     Value R = root();
-    Run r; r.on = true; r.slot = i; r.c = c;
+    Run r; r.on = true; r.slot = slot; r.c = c;
     storeRun(r);
     beginApart(c);
     if (game() == "eternal") S(R, "hardmode", VB(c.hard));   // (the character select's switch; the HUD shows its mark)
@@ -854,6 +879,10 @@ void startChallenge(int i) {
     s_finished = false; s_heartRoom = -1;
     s_resumes = continuumResumes();
     logf("challengelab: \"%s\" (%s, %s)\n", c.name.c_str(), kCharKey[c.character], kGoalKey[c.goal]);
+}
+void startChallenge(int i) {
+    if (i < 0 || i >= (int)g_list.size()) return;
+    startRunOf(g_list[i], i);
 }
 bool onMouse(double x, double y, int type) {   // (display.cpp, logic thread)
     if (!modActive("challengelab") || !g_ui || type == 0 || !challengeSheet()) return false;
@@ -881,16 +910,25 @@ void challengelabDebug(const std::string& cmd) {
     if (cmd == "lab") s_lab = true;
     if (cmd == "std") s_lab = false;
     if (cmd.compare(0, 6, "start ") == 0) { loadList(); startChallenge(atoi(cmd.c_str() + 6)); }
-    if (cmd == "done") { const Run& r = run(); if (r.on) markDone(r.slot, r.c.name); }
+    if (cmd == "done") { const Run& r = run(); if (r.on) { s_finished = true; markDone(r.slot, r.c.name); } }
 }
 // (other mods: The Gone, BaseTime) a Challenge Lab run: its character (7 The Gone), -1 when there is none
 std::string clabName() { const Run& r = run(); return r.on ? r.c.name : std::string(); }
 int clabCharacter() { const Run& r = run(); return r.on ? r.c.character : -1; }
 bool clabRunActive() { return run().on; }
+// (Flash Seed's Daily Run) the day's run, as a challenge's keys and values (toKV's): started now; and whether the run
+// going on is one
+void clabStartDaily(const std::string& kv) { startRunOf(fromKV(kv), kDailySlot); }
+bool clabDaily() { const Run& r = run(); return r.on && r.slot == kDailySlot; }
+bool clabFinished() { return run().on && s_finished; }   // (Basementory) the run reached its goal
 // (Marksman) a Challenge Lab run's goal: 0 Mom, 1 Mom's Heart, 2 Isaac, 3 Satan, 4 The Chest; -1 when there is none
 int clabGoal() { const Run& r = run(); return r.on ? r.c.goal : -1; }
 
-void challengelabTick(const ModInfo&) {
+void clabTick(bool menuOn);
+void challengelabTick(const ModInfo&) { clabTick(true); }
+// (mods.cpp) with Challenge Lab off and Flash Seed on: only its runs (the Daily Run), not the menu's list
+void challengelabRunOnly() { clabTick(false); }
+void clabTick(bool menuOn) {
     static bool rooted = false;
     if (!rooted) {
         rooted = true; gcAddRoot((GcObj**)&g_ui); gcAddRoot((GcObj**)&g_uiSheet); gcAddRoot((GcObj**)&s_snap); gcAddRoot((GcObj**)&s_shiftedBack);
@@ -910,9 +948,11 @@ void challengelabTick(const ModInfo&) {
         Value z = V(V(V(V(V(V(a, "player"), "d"), "d"), "d"), "d"), "z");
         if (z.isObj() && z.o->isDisplay()) ((DisplayObject*)z.o)->visible = false;
     }
-    g_modMouseHook = onMouse;
-    g_modHandHook = onHand;
-    g_challengeNavHook = labNav;
+    if (menuOn) {
+        g_modMouseHook = onMouse;
+        g_modHandHook = onHand;
+        g_challengeNavHook = labNav;
+    }
     { static bool chained = false; if (!chained) { chained = true; s_prevGuard = g_writeGuard; g_writeGuard = labGuard; } }   // (once: a chain with the other mods' guards)
     s_making = false;   // (a floor is made in one tick)
     if (!genesisActive() && !g_rootGuardKeep) vm.root->guarded = 0;   // (GenesisConsole looks after it while it is on; Flash Seed keeps it on)
@@ -925,7 +965,7 @@ void challengelabTick(const ModInfo&) {
     hookRootGoto();
     // ---- the menu
     if (toMenu) { if (V(R, "clabRun").t == T_STR) S(R, "clabRun", VUNDEF); s_lab = false; }   // (a run's variable: not made before one)
-    MovieClip* sheet = game() == "og" ? nullptr : challengeSheet();
+    MovieClip* sheet = game() == "og" || !menuOn ? nullptr : challengeSheet();
     if (!sheet) {
         if (g_ui) { if (g_uiSheet && g_uiSheet != (Object*)sheet && !((MovieClip*)g_uiSheet)->removed) showGameList((MovieClip*)g_uiSheet, true); removeUi(); }
         s_lab = false;
@@ -935,6 +975,7 @@ void challengelabTick(const ModInfo&) {
     }
     // ---- a run
     Run r = run();
+    forceModsFor(r.on ? &r.c : nullptr);
     if (!r.on) { endApart(); return; }
     beginApart(r.c);
     // (the run is about to start: the menu fades out. Also a run Continuum brings back: the game takes the character

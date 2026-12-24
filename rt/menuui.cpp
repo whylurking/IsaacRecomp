@@ -7,11 +7,13 @@
 // synthesized at run time (the text in the game's own HUD font) and placed in the display list, so they are drawn,
 // scaled and layered like the rest of the game.
 #include "menuui.h"
+#include "mod_ui.h"
 #include "mods.h"
 #include "core.h"
 #include "display.h"
 #include "snapshot.h"
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -218,6 +220,132 @@ void menuMouse(double sx, double sy, int type) {
     else if (type == 2) { if (g_labelPressed && labelHit(sx, sy)) g_rebindRequests++; g_labelPressed = false; }
 }
 
+// ============================================================ controller buttons as icons (the rebinding screen)
+// Drawn here in code, as each controller marks them: Xbox's coloured A B X Y, PlayStation's cross, circle, square and
+// triangle, Nintendo's A B X Y; the shoulders and triggers with their names (LB / L1 / L, LT / L2 / ZL), the d-pad
+// with the direction lit, the sticks, and the small middle buttons.
+static uint16_t iconShape(const std::string& key, const std::function<void(ShapeLayer&, std::vector<float>&)>& make) {
+    auto it = g_synth.find(key); if (it != g_synth.end()) return it->second;
+    auto* s = new ShapeDef(); s->type = CH_SHAPE;
+    ShapeLayer L; std::vector<float> b{1e9f, 1e9f, -1e9f, -1e9f};
+    make(L, b);
+    s->bounds = {b[0], b[1], b[2], b[3]};
+    s->layers.push_back(L);
+    return g_synth[key] = addChar(s);
+}
+static void grow(std::vector<float>& b, const Path& p, float pad) {
+    for (size_t i = 0; i + 1 < p.pts.size(); i += 2) { b[0] = std::min(b[0], p.pts[i] - pad); b[1] = std::min(b[1], p.pts[i + 1] - pad); b[2] = std::max(b[2], p.pts[i] + pad); b[3] = std::max(b[3], p.pts[i + 1] + pad); }
+}
+static void circlePath(Path& p, float cx, float cy, float r) {
+    const int n = 16;
+    for (int i = 0; i <= n; i++) {
+        float a = (float)(i * 2 * M_PI / n), x = cx + r * std::cos(a), y = cy + r * std::sin(a);
+        if (i == 0) { p.verbs.push_back(0); p.pts.insert(p.pts.end(), {x, y}); continue; }
+        float am = (float)((i - 0.5) * 2 * M_PI / n), k = r / std::cos((float)M_PI / n);
+        p.verbs.push_back(2); p.pts.insert(p.pts.end(), {cx + k * std::cos(am), cy + k * std::sin(am), x, y});
+    }
+}
+static void roundRectPath(Path& p, float x0, float y0, float x1, float y1, float r, float rTop = -1) {
+    if (rTop < 0) rTop = r;
+    p.verbs.insert(p.verbs.end(), {0, 1, 2, 1, 2, 1, 2, 1, 2});
+    p.pts.insert(p.pts.end(), {x0 + rTop, y0, x1 - rTop, y0, x1, y0, x1, y0 + rTop, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + rTop, x0, y0, x0 + rTop, y0});
+}
+static void fillPath(ShapeLayer& L, std::vector<float>& b, const Path& p, uint32_t argb) { FillStyle f; f.argb = argb; L.fills.push_back(f); L.fillPaths.push_back(p); grow(b, p, 0); }
+static void strokePath(ShapeLayer& L, std::vector<float>& b, const Path& p, uint32_t argb, float w) {
+    LineStyle ls; ls.width = w; ls.argb = argb; ls.noClose = false; L.lines.push_back(ls); L.linePaths.push_back(p); grow(b, p, w);
+}
+const uint32_t kIconBody = 0xff35312eu, kIconText = 0xffebe5dbu;
+// one button at (x, cy) (its left edge, its vertical middle), h tall: its width
+static double padIcon(MovieClip* ui, int& dp, int input, int style, double x, double cy, double h) {
+    const float r = (float)h / 2;
+    if (input >= 0 && input <= 3) {   // the face buttons
+        static const uint32_t kXbox[4] = {0xff6dbb3cu, 0xffe0443bu, 0xff3f8fe0u, 0xffe8c33au};   // A green, B red, X blue, Y yellow
+        static const uint32_t kPs[4] = {0xff7fa8e6u, 0xffe06a6au, 0xffd68cc6u, 0xff5ec9a3u};    // cross, circle, square, triangle
+        char key[64]; snprintf(key, sizeof key, "pad%d|%d|%.1f", style, input, h);
+        uint16_t id = iconShape(key, [&](ShapeLayer& L, std::vector<float>& b) {
+            Path disc; circlePath(disc, r, 0, r); fillPath(L, b, disc, kIconBody);
+            if (style == 1) {   // PlayStation's shapes
+                float q = r * 0.45f, w = r * 0.2f; uint32_t c = kPs[input]; Path s;
+                if (input == 0) { s.verbs = {0, 1, 0, 1}; s.pts = {r - q, -q, r + q, q, r + q, -q, r - q, q}; }
+                else if (input == 1) circlePath(s, r, 0, q);
+                else if (input == 2) { s.verbs = {0, 1, 1, 1, 1}; s.pts = {r - q, -q, r + q, -q, r + q, q, r - q, q, r - q, -q}; }
+                else { s.verbs = {0, 1, 1, 1}; s.pts = {r, -q * 1.1f, r + q * 1.05f, q * 0.75f, r - q * 1.05f, q * 0.75f, r, -q * 1.1f}; }
+                strokePath(L, b, s, c, w);
+            }
+        });
+        if (ui) put(ui, id, dp++, x, cy);
+        if (style != 1) {   // the letter (Xbox's in its colour)
+            static const char* kXl[4] = {"A", "B", "X", "Y"};
+            static const char* kSw[4] = {"B", "A", "Y", "X"};   // (Nintendo's, by position: bottom B, right A, left Y, top X)
+            uint32_t c = style == 0 ? kXbox[input] : kIconText;
+            if (ui) putText(ui, dp++, x, cy - h * 0.5, (float)h, (float)(h * 0.72), c, 2, style == 2 ? kSw[input] : kXl[input]);
+        }
+        return h;
+    }
+    if (input >= 11 && input <= 14) {   // the d-pad, the direction lit
+        char key[64]; snprintf(key, sizeof key, "dpad%d|%.1f", input, h);
+        const float a = r * 0.36f;
+        uint16_t id = iconShape(key, [&](ShapeLayer& L, std::vector<float>& b) {
+            Path cross; cross.verbs = {0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+            cross.pts = {r - a, -r, r + a, -r, r + a, -a, 2 * r, -a, 2 * r, a, r + a, a, r + a, r, r - a, r, r - a, a, 0, a, 0, -a, r - a, -a, r - a, -r};
+            fillPath(L, b, cross, kIconBody);
+            Path lit; lit.verbs = {0, 1, 1, 1, 1};
+            float x0, y0, x1, y1;
+            if (input == 11) { x0 = r - a; x1 = r + a; y0 = -r; y1 = -a; }
+            else if (input == 12) { x0 = r - a; x1 = r + a; y0 = a; y1 = r; }
+            else if (input == 13) { x0 = 0; x1 = r - a; y0 = -a; y1 = a; }
+            else { x0 = r + a; x1 = 2 * r; y0 = -a; y1 = a; }
+            float in = r * 0.1f; lit.pts = {x0 + in, y0 + in, x1 - in, y0 + in, x1 - in, y1 - in, x0 + in, y1 - in, x0 + in, y0 + in};
+            fillPath(L, b, lit, kIconText);
+        });
+        if (ui) put(ui, id, dp++, x, cy);
+        return h;
+    }
+    // the others: a rounded plate with the name (shoulders and triggers wider, the sticks round)
+    std::string name;
+    bool trigger = input == 15 || input == 16, stick = input == 7 || input == 8;
+    if (input == 9 || input == 10) name = style == 1 ? (input == 9 ? "L1" : "R1") : style == 2 ? (input == 9 ? "L" : "R") : (input == 9 ? "LB" : "RB");
+    else if (trigger) name = style == 1 ? (input == 15 ? "L2" : "R2") : style == 2 ? (input == 15 ? "ZL" : "ZR") : (input == 15 ? "LT" : "RT");
+    else if (stick) name = input == 7 ? "L" : "R";
+    else if (input == 4) name = style == 1 ? "SHARE" : style == 2 ? "-" : "VIEW";
+    else if (input == 5) name = style == 1 ? "PS" : style == 2 ? "HOME" : "GUIDE";
+    else if (input == 6) name = style == 1 ? "OPTIONS" : style == 2 ? "+" : "MENU";
+    const float th = (float)(h * 0.62);
+    double tw = modui::textW(name, th);
+    double w = stick ? h : std::max(h * (trigger ? 1.25 : 1.4), tw + h * 0.55);
+    char key[64]; snprintf(key, sizeof key, "plate%d|%.1f|%.1f", (int)trigger * 2 + (int)stick, w, h);
+    uint16_t id = iconShape(key, [&](ShapeLayer& L, std::vector<float>& b) {
+        Path p;
+        if (stick) { circlePath(p, r, 0, r); fillPath(L, b, p, kIconBody); Path ring; circlePath(ring, r, 0, r * 0.62f); strokePath(L, b, ring, 0xff6b665fu, r * 0.12f); }
+        else { roundRectPath(p, 0, -r * (trigger ? 1.0f : 0.8f), (float)w, r * (trigger ? 1.0f : 0.8f), r * 0.3f, trigger ? r * 0.9f : r * 0.3f); fillPath(L, b, p, kIconBody); }
+    });
+    if (ui) put(ui, id, dp++, x, cy);
+    if (ui) putText(ui, dp++, x, cy - th * 0.72, (float)w, th, kIconText, 2, name);
+    return w;
+}
+// a row's value right-aligned at xr (or centred on xr when centre): text in the font, '\x01' tokens as icons
+static void putValue(MovieClip* ui, int& dp, double xr, double y, float size, uint32_t argb, const std::string& v, int style, bool centre = false) {
+    struct Piece { bool icon; std::string t; int input; double w; };
+    std::vector<Piece> ps; const double ih = size * 1.12, gap = size * 0.18;
+    for (size_t i = 0; i < v.size();) {
+        if (v[i] == '\x01' && i + 1 < v.size()) { int in = (unsigned char)v[i + 1] - 32; ps.push_back({true, "", in, 0}); i += 2; continue; }
+        size_t j = v.find('\x01', i); if (j == std::string::npos) j = v.size();
+        ps.push_back({false, v.substr(i, j - i), 0, modui::textW(v.substr(i, j - i), size)}); i = j;
+    }
+    // widths (the plates' depend on their names)
+    double total = 0;
+    for (auto& p : ps) {
+        if (p.icon) { int d2 = 0; p.w = padIcon(nullptr, d2, p.input, style, 0, 0, ih) + gap; }
+        total += p.w;
+    }
+    double x = centre ? xr - total / 2 : xr - total;
+    for (auto& p : ps) {
+        if (p.icon) padIcon(ui, dp, p.input, style, x + gap / 2, y + size * 0.62, ih);
+        else putText(ui, dp++, x, y, (float)(p.w + size), size, argb, 0, p.t);
+        x += p.w;
+    }
+}
+
 // ============================================================ rebinding screen (drawn in the game's display list)
 static MovieClip* g_ui = nullptr; static int g_uiBuilt = -1;
 static void removeUi() {
@@ -252,12 +380,14 @@ static void buildUi(const UiModel& m) {
         putText(g_ui, dp++, x0 + 18, ry + 1, 220, 15, lc, 0, m.rows[i].label);
         std::string v = m.rows[i].value;
         if (sel && m.capturing && !m.blink) v.clear();
-        if (!v.empty()) putText(g_ui, dp++, x0 + W - 18 - 260, ry + 1, 260, 15, vc, 1, v);
+        if (!v.empty() && m.padStyle >= 0 && v.find('\x01') != std::string::npos) putValue(g_ui, dp, x0 + W - 18, ry + 1, 15, vc, v, m.padStyle);
+        else if (!v.empty()) putText(g_ui, dp++, x0 + W - 18 - 260, ry + 1, 260, 15, vc, 1, v);
         double ax0, ay0, ax1, ay1;
         root->m.apply(x0 + 8, ry, ax0, ay0); root->m.apply(x0 + W - 8, ry + RH, ax1, ay1);
         rows.push_back({std::min(ax0, ax1), std::min(ay0, ay1), std::max(ax0, ax1), std::max(ay0, ay1)});
     }
-    putText(g_ui, dp++, x0, y0 + H - 26, (float)W, 12, 0xff66625du, 2, m.hint);
+    if (m.padStyle >= 0 && m.hint.find('\x01') != std::string::npos) putValue(g_ui, dp, x0 + W / 2, y0 + H - 26, 12, 0xff66625du, m.hint, m.padStyle, true);
+    else putText(g_ui, dp++, x0, y0 + H - 26, (float)W, 12, 0xff66625du, 2, m.hint);
     double px0, py0, px1, py1; root->m.apply(x0, y0, px0, py0); root->m.apply(x0 + W, y0 + H, px1, py1);
     std::lock_guard<std::mutex> lk(g_uiMu);
     g_uiRows = rows; g_uiPanel = {std::min(px0, px1), std::min(py0, py1), std::max(px0, px1), std::max(py0, py1)}; g_uiShown = true;
@@ -523,6 +653,26 @@ static MovieClip* charRing() {
         if (k->kind == OK_CLIP && ((MovieClip*)k)->childByName(intern("i0")) && ((MovieClip*)k)->childByName(intern("inc"))) return k->visible ? (MovieClip*)k : nullptr;
     return nullptr;
 }
+// the menu's page of found secrets (_root.men.men: pos 1) while it shows one of them (achs; all three games)
+static bool secretsShown() {
+    if (vm.root->kind != OK_CLIP || ((MovieClip*)vm.root)->cur != 5) return false;
+    Value sheet = getMemK(getMemK(Value((Object*)vm.root), intern("men")), intern("men"));
+    if (!sheet.isObj() || sheet.o->kind != OK_CLIP || !((MovieClip*)sheet.o)->visible) return false;
+    return toNum(getMemK(sheet, intern("pos"))) == 1 && truthy(getMemK(sheet, intern("achs")));
+}
+// one secret before / after: the page's own index (ax; the page shows _root.lockor[ax] every image) and sound - as
+// its arrow keys, which in Wrath of the Lamb go two at a time
+static void secretStep(int d) {
+    Value R((Object*)vm.root), sheet = getMemK(getMemK(R, intern("men")), intern("men")), lockor = getMemK(R, intern("lockor"));
+    int n = lockor.isObj() && lockor.o->kind == OK_ARRAY ? (int)((Array*)lockor.o)->el.size() : 0;
+    if (n < 1) return;
+    int ax = (int)toNum(getMemK(sheet, intern("ax")));
+    ax = ((ax + d) % n + n) % n;
+    setMemK(sheet, intern("ax"), Value((double)ax));
+    Act a{vm.globalScope, R, vm.root, nullptr};
+    Value snd(mkstr(d < 0 ? "character_select_left.wav" : "character_select_right.wav"));
+    callMethodK(a, R, intern("soundy"), 1, &snd);
+}
 // the challenge list ("To Do List", _root.pauss on its frame 9, over the main menu): left / right go straight down
 // to Back. A mod can name another place for one of them (Challenge Lab: the arrow to its page and back)
 DisplayObject* (*g_challengeNavHook)(bool right) = nullptr;
@@ -543,6 +693,10 @@ void padNavEvent(int code) {
         else if (code == NAV_BACK) goBack(cs);
         return;
     }
+    // the found secrets, one at a time (the menu's page 1 with its secret shown: achs): left / right go to the one
+    // before / after, as the game's own arrow keys do (its two arrows stay there for the mouse;
+    // also while its card is still moving)
+    if ((code == NAV_LEFT || code == NAV_RIGHT) && secretsShown()) { secretStep(code == NAV_LEFT ? -1 : 1); return; }
     if (screenMoving(cs) && !findFocus(cs)) return;   // (nothing to choose from until it settles)
     const Cand* f = findFocus(cs);
     bool fresh = !f;

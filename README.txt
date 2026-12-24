@@ -67,7 +67,8 @@ CONTROLS
 Same as the original: WASD to move, arrow keys to shoot, E or Shift for bombs, Space for
 the active item, Q for card/pill, P or Esc to pause.
 - F11, Alt+Enter or F (during play): toggle fullscreen / window. Also available from
-  Options; remembered for next time (isaac.ini).
+  Options; remembered for next time (isaac.ini). F11 can be rebound (REBIND CONTROLS >
+  FULLSCREEN, below), to any key or a controller button.
 - F12: screenshot (screenshot_N.bmp in the save folder).
 - F3: performance diagnostics (see below).
 Controller (XInput / SDL): left stick or D-pad = move; right stick or A/B/X/Y = shoot;
@@ -79,7 +80,10 @@ REBINDING: Options > "Controls" > REBIND CONTROLS (also from the pause screen's 
 opens a screen to change the controls of the device you are using - keyboard, controller
 or touch screen - with your device's own buttons. Pick an action and press the new key or
 button (it swaps places with whatever had it); RESET TO DEFAULTS restores the original
-layout. Controller: you can also choose which stick moves. Touch: which side moves, the
+layout. FULLSCREEN: any key (F11 by default; Alt+Enter always works) or controller button
+(none by default); while it waits for the key, Backspace leaves none (controller: press the
+button it already has); the Options page's note then names your key, and the game's own F
+no longer does it. Controller: you can also choose which stick moves. Touch: which side moves, the
 joystick size and its type (type 1: the base stays where the finger landed; type 2: the
 base follows the finger). Saved in isaac.ini (bind_keyboard, bind_controller,
 controller_move_stick, touch_move_side, touch_joystick_size, touch_joystick_type). While a device uses custom
@@ -87,10 +91,13 @@ controls, the game's "Lefty Flip" and "Azerty" options no longer change it.
 
 MOVING SAVES BETWEEN THE FLASH GAME AND THIS VERSION
 ---------------------------------------------------
-Open tools/save_converter.html (included in this package) in any web browser. It turns the
-Flash game's so.sol into IsaacRecomp's save file and back, for all three versions,
-without uploading anything. Close the game before replacing a save and keep a copy of
-the old one. (Converter originally made by g333nza.)
+Open tools/atlas.html#saves (included in this package) in any web browser and drop a save
+on it: IsaacRecomp's (isaac_og_save.sol, isaac_save.sol, isaac_eternal_save.sol) or the
+Flash game's so.sol. It tells which kind it is and which game it belongs to, shows
+everything in it - characters, secrets, the collection, bosses and sins, stats, settings -
+lets you change any of it, and saves it for IsaacRecomp or for the Flash game, for all
+three versions, without uploading anything. Close the game before replacing a save and
+keep a copy of the old one. (Converter originally made by g333nza.)
 
 MODS
 ----
@@ -100,7 +107,7 @@ mods that come with it there the first time). They are all off until you turn th
 Which mods are on, and their options, are in one plain text file: mods/mods.txt (the game
 writes it the first time it starts). Change it with any text editor: one [id] section
 per mod, "on = 1" (on) or "on = 0" (off), and the mod's options under it, each explained
-on the line above. Or open tools/mod_manager.html in a web browser (offline, nothing to
+on the line above. Or open tools/atlas.html#mods in a web browser (offline, nothing to
 install): flip the switches, change the options and save mods.txt, then put it in the
 mods folder in place of the old one (open your current mods.txt there first to start
 from it). Mods are read when the game starts; log.txt says which ones are on.
@@ -127,7 +134,7 @@ Included:
                       forms (dmg, tear, coin...). Open it with the key above Tab, the
                       controller's Back / Minus button or a three-finger tap; the game
                       pauses while it is open. Type "help" for the commands; all of
-                      them are explained in tools/genesis_wiki.html.
+                      them are explained in tools/atlas.html#genesis.
                       WHILE IT IS ON, NOTHING IS SAVED: no achievements, unlocks,
                       statistics or collection (your save is left as it was). Its
                       "unlock" command unlocks everything for that session only.
@@ -331,11 +338,13 @@ Included:
   (challengelab)      Edition). In the challenge list ("To Do List"), the arrow next
                       to Back turns to the Challenge Lab page; the same arrow there
                       goes back. Make them with
-                      tools/challenge_lab_maker.html, which saves
+                      tools/atlas.html#challenges, which saves
                       mods/customchallenges.txt: for each one its name, where it
                       ends (Mom, Mom's Heart, Isaac, Satan, The Chest), the
-                      character (The Gone too, with his mod on; Isaac without it),
-                      the starting items (The Gone's too, with his mod on) and
+                      character (The Gone and Bumba too: a challenge with their
+                      character or items turns their mod on for its run, even when
+                      it is off; Bumba is not in the original game), the starting
+                      items (theirs too) and
                       trinket - the character starts with those only -, the rules
                       the game's own challenges use (darkness, the labyrinth or the
                       Lost on every floor, fewer or no treasure rooms, -2 luck,
@@ -369,6 +378,17 @@ Included:
                       goal's mark is shown small in the HUD band, top left (with Hyper
                       Zoom, in the top left corner). Options: note, challenge_goal (1 /
                       0). Kept in saves/marksman_<game>.txt. It only reads the game.
+  LAQ                 the music from your own copy of the soundtrack (Danny
+  (laq)               Baranowsky's The Binding of Isaac) instead of the games' mono
+                      MP3: put the album's files in mods/LAQ (FLAC, WAV, Ogg Vorbis or
+                      MP3 - the Bandcamp / itch.io FLAC download, or Steam's soundtrack
+                      files; any names) and it plays from them, in stereo and at their
+                      full quality. The first time (and when the files change) each
+                      piece of the game's music is found in your files by its sound, in
+                      the background (about a minute; the game's own music meanwhile);
+                      mods/LAQ/found_<game>.txt says what was found where. The games'
+                      loops, timing and music volume stay; what isn't in your files
+                      stays the game's own. No music comes with IsaacRecomp. Not PSP.
   Flash Seed          seeds, as in Rebirth: every run has one (eight letters and
   (flashseed)         digits), on a note of the pause screen. On the character select
                       a new note above "Who am I?" says how to choose one: the
@@ -395,9 +415,12 @@ Created automatically next to the executable the first time you run it.
   vsync = 1           vertical sync
   width/height        window size in windowed mode
   volume = 100        master volume (0-100)
-  audio_driver =      (Android) the audio back end: aaudio or opensles. Empty: AAudio,
+  audio_driver =      the audio back end. Android: aaudio or opensles (empty: AAudio,
                       and OpenSL ES takes over by itself if AAudio can't keep up with
-                      the output (some Bluetooth headphones: no sound, the game slow).
+                      the output - some Bluetooth headphones: no sound, the game slow).
+                      Windows: wasapi, directsound or winmm; Linux: pipewire,
+                      pulseaudio or alsa (empty: the first one that opens an output).
+                      No sound? log.txt (next to the program on Windows) says why.
   smooth = 1          interpolation at the refresh rate (0 = original 30 fps)
   filters = 1         blur effects in cutscenes
   cache_mb = 768      maximum video memory for rasterized textures
@@ -504,7 +527,99 @@ Up to version 1.3.0 the PC versions saved in %APPDATA%\IsaacRecomp\WrathOfTheLam
 starts, the saves found there are copied to the "saves" folder (the old ones are kept).
 The same folder also holds preload.txt / preload_og.txt / preload_eternal.txt
 (graphics learned on this machine), screenshots and performance.txt.
-Saves from the Flash game can be converted with tools/save_converter.html (see above).
+Saves from the Flash game can be converted with tools/atlas.html#saves (see above).
+
+CHANGES IN v1.9.0
+-----------------
+- The Atlas is inside the game too. The game list is always shown when the game starts
+  (also with only one game), with ATLAS under the games: open it from there. It is the
+  same Atlas as tools/atlas.html - the same room, sheets, tiles, presets and help - but
+  the game reads and writes its files itself: Mods starts from your own mods/mods.txt and
+  "Save" writes it at once (a choice of game afterwards uses it; a note at the bottom says
+  which file was saved and where). Mouse,
+  keyboard, touch and controllers: a red outline shows what is chosen (D-pad or stick to
+  move, A / cross to press, B / circle to go back, L / R for the tabs); a text field opens
+  the system's keyboard. Every section is there: Mods, Challenge Lab (mods/
+  customchallenges.txt), Basementory (saves/basementory.txt), GenesisConsole (with the
+  practice console) and the save editor, which lists the saves in the saves folder (and
+  asks which one when there are several) and writes them back there (the one it replaces
+  is kept as .bak; "Save for Flash" writes saves/so.sol). Only what changed on the screen
+  is drawn again, on several cores, so it runs smoothly on Switch too.
+  The save editor shows The Gone's and Bumba's unlocks and items too, with their mods on
+  or off (they are kept in saves/thegone_<game>.txt and saves/bumba_<game>.txt, which it
+  saves with the save; on the web page drop them with the save). With a controller, up /
+  down go to the nearest row and left / right stay in the row; a mod's switch on its tile
+  is for the mouse and touch (the controller switches it in the mod's sheet), and the
+  outline waits for a sheet or drawer to finish moving.
+- Secrets page (the three games): with a controller, left / right go straight to the
+  previous / next secret (before, the arrows had to be chosen and pressed).
+- A mod character's progress is kept while his mod is off; his character, items and
+  secrets only show with it on - except in a Challenge Lab challenge made with his
+  character or items, which turns his mod on for that run.
+- The mods take a little less processor time (they ask for the same names every tick).
+- Atlas (tools/atlas.html): the project's web tools in one page, a room to walk around
+  like the game's - Mods, Challenge Lab, Basementory (runs), GenesisConsole (with a
+  practice console) and the save converter, each with its own address (atlas.html#mods,
+  #challenges, #runs, #genesis, #saves). Drop a file anywhere on it and it opens where it
+  belongs. Offline, nothing is uploaded. The five old pages are in tools/old/, as they
+  were, no longer maintained.
+  Saves from before 1.4.0 are now moved into the saves folder once (the old file is left as
+  <name>.moved): before, a new copy of the program or a deleted save got the old save back.
+  Mods has presets that set every mod at once, as a starting point: The Void (all off),
+  Basement Recommendation, Extended Description, Speed and Run. The save converter is now
+  a save editor too: drop any save (IsaacRecomp's or the Flash game's, any of the three
+  games) and change its characters, secrets, items, bosses, stats and settings before
+  saving it for either.
+- Flash Seed: the Daily Run (option "daily", on). A second note on the character select,
+  "Y TO DAILY RUN" (the controller's top face button: triangle / Y / X; TAP on a touch
+  screen), starts the day's run at once. It is made from the date alone, the same for
+  everyone that day: a character (any of them, locked or not; The Gone or Bumba only with
+  their mod on), where it ends (Mom ... The Chest) and a theme in Challenge Lab's way
+  (Glass Cannon, Machine Gun, Sniper, Speed Demon, Tank, Bomber, Big Spender, Lights Out,
+  Labyrinth, Lost, Blind Faith, Empty Pockets, Angel Wings, Hard Mode, Lucky Streak, Wild
+  Card, Bad Luck, and a twist), with the seed of its floors. A run apart: no unlocks, and
+  every item can turn up whatever the save has unlocked. The three games make it as alike
+  as they can (the original game has no Eve, Samson, trinkets, curses or later endings).
+- The note is pastel green while today's run is still to be played; once played, grey, with
+  a small note above it counting down (hh:mm:ss) to midnight, when the next one is there.
+- Only the day's first run counts. The main menu's Stats sheet: a note with Daily Wins (its
+  ending reached), Actual Streak and Max Streak (days won in a row; dying in it or leaving it
+  ends the streak, days without a run and a run saved with Continuum don't). The day's
+  other runs are practice. Kept in saves/daily_<game>.txt.
+- Every run apart (Daily Run, Challenge Lab) has its own collection, which the item pools
+  read: the same items for everyone, whatever each player has found before.
+- New mod: Basementory. A history of your runs (saves/basementory.txt): when, game,
+  character, win / death / quit and where, game time, items, trinket, coins, seed, and
+  what was special (a challenge, Challenge Lab, the Daily Run, a chosen seed, hard mode,
+  GenesisConsole, continued). tools/atlas.html#runs shows it (summary, filters, search)
+  and can clear it. Option max_runs: how many runs are kept (a number: the newest that
+  many, the oldest going when a new one comes; -1, the default: every run).
+- RainbowVision: options for photosensitive players. dim_flashes (0-100 %) softens the
+  games' flashes (enemies flashing red when hit, Mom's red pulse, white bursts, the
+  Unicorn / Gamekid colour strobing); steady_blink shows the player steady and half
+  see-through after a hit instead of blinking. type = none uses them alone. (The Flash
+  games have no screen shake.)
+- Rebind Controls: the controller's page shows its buttons as pictures, as the connected
+  controller marks them (Xbox, PlayStation, Nintendo), the d-pad and the sticks too.
+- Challenge Lab: Bumba can be a challenge's character.
+
+CHANGES IN v1.8.1
+-----------------
+- New mod: LAQ (Lossless Audio Quality). The music from your own copy of the soundtrack
+  (Danny Baranowsky's The Binding of Isaac: FLAC, WAV, Ogg or MP3, any file names) in
+  mods/LAQ: in stereo and at its full quality instead of the games' mono MP3. Each piece of
+  the game's music is found in your files by its sound, once, in the background; the
+  games' loops, timing and volume stay. mods/LAQ/found_<game>.txt says what was found.
+- Fullscreen can be rebound (REBIND CONTROLS > FULLSCREEN): any key, or a controller button
+  (none by default; it can be left empty). The Options note names your key.
+- Android (#54): a finger put down during a floor transition or a boss intro and held into
+  play left Isaac shooting towards that spot in every room (and a charged shot never let
+  go) until a pause. The game's mouse shooting stayed on; it is cleared when no button is
+  held (this could happen with a mouse on PC too).
+- Windows: the program's messages go to log.txt next to it (there is no console), so a
+  problem (no sound...) can be looked into. No sound: when the first audio back end (WASAPI)
+  can't open an output, DirectSound and then waveOut are tried (Linux: the others too);
+  isaac.ini audio_driver can choose one (wasapi, directsound, winmm...).
 
 CHANGES IN VERSION 18 (v1.8.0 public release numbering)
 --------------------------------------------------------

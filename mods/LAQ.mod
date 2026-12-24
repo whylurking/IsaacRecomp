@@ -1,0 +1,9 @@
+; IsaacRecomp mod. Turn it on or off with tools/atlas.html#mods (or "mods =" in isaac.ini).
+id = laq
+name = LAQ (Lossless Audio Quality)
+version = 1.0
+author = IsaacRecomp
+category = Sound
+summary = The games' music from your own copy of the soundtrack: in stereo, at its full quality.
+engine = laq
+description = The music inside the games is mono and compressed (MP3). Put your own copy of The Binding of Isaac soundtrack by Danny Baranowsky in the folder mods/LAQ (FLAC, WAV, Ogg Vorbis or MP3: the Bandcamp / itch.io FLAC download, or Steam's soundtrack files) and the games play it instead, in stereo and at its own quality. The file names don't matter: the first time, each piece of the game's music is found in your files by its sound (in the background, about a minute; the game's own music plays meanwhile), and mods/LAQ/found_<game>.txt lists what was found where. The songs keep the games' loops and timing, and the volume of the game's own music. Anything not found in your files (Eternal Edition's new songs, say) stays the game's own. Not on PSP.

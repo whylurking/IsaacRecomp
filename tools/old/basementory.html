@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basementory - your runs</title>
+<!--
+  Basementory's page (mods/Basementory.mod): shows the history of runs the game keeps in saves/basementory.txt, with
+  a summary, filters and what was special about each run. It can make the file again, emptied or keeping another
+  number of runs: the new file is downloaded, to put in the saves folder in place of the old one. Works offline in
+  any browser; nothing is uploaded anywhere.
+-->
+<style>
+  :root {
+    --paper: #e2dbcf; --paper-2: #ece6dc; --ink: #3f3c39; --ink-soft: #6b665f; --line: #c3baab;
+    --flesh: #c99694; --blood: #8c2a2a; --black: #000; --ok: #3d6b3a; --gold: #8a6d1f;
+    --hand: "Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { min-height: 100vh; background: var(--paper); color: var(--ink); font: 17px/1.4 var(--hand); overflow-x: hidden; }
+  main { max-width: 920px; margin: 0 auto; padding: 0 16px 70px; }
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 3px solid var(--black);
+         display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 0 10px; }
+  .bar h1 { font: bold 30px/1 var(--hand); margin: 0 auto 0 0; letter-spacing: -.5px; }
+  .bar h1 .count { font-size: 17px; font-weight: normal; color: var(--ink-soft); margin-left: 6px; }
+  .btn { font: bold 17px/1 var(--hand); cursor: pointer; border: 3px solid var(--black); border-radius: 8px 10px 7px 11px;
+         background: var(--black); color: var(--paper-2); padding: 9px 14px 7px; }
+  .btn:hover { background: var(--blood); border-color: var(--blood); }
+  .btn.ghost { background: transparent; color: var(--ink); }
+  .btn.ghost:hover { background: rgba(0,0,0,.07); border-color: var(--black); }
+  .btn.danger { background: transparent; color: var(--blood); border-color: var(--blood); }
+  .btn.danger:hover { background: var(--blood); color: var(--paper-2); }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--blood); outline-offset: 3px; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  #msg:empty { display: none; }
+  .msg, .done { padding: 8px 12px; margin: 12px 0 0; font-size: 16px; }
+  .msg { border-left: 6px solid var(--blood); background: rgba(140,42,42,.1); color: #5e1c1c; }
+  .done { border-left: 6px solid var(--ok); background: rgba(61,107,58,.12); color: #2c4d2a; }
+  body.over::after { content: "Drop basementory.txt to open it"; position: fixed; inset: 12px; z-index: 9; border: 4px dashed var(--blood);
+    background: rgba(226,219,207,.92); display: grid; place-items: center; font: bold 30px var(--hand); color: var(--blood); }
+  h2 { font: bold 22px/1.1 var(--hand); margin: 26px 0 8px; display: flex; align-items: baseline; gap: 10px; }
+  h2::after { content: ""; flex: 1; height: 3px; background: var(--black); border-radius: 2px; transform: rotate(-.3deg); }
+
+  .empty { margin: 40px auto; max-width: 560px; text-align: center; border: 4px dashed var(--line); border-radius: 14px 9px 16px 10px; padding: 34px 20px; }
+  .empty p { margin: 6px 0; color: var(--ink-soft); }
+  .empty b { color: var(--ink); font-size: 22px; }
+
+  /* the summary: notes pinned in a row */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-top: 18px; }
+  .tile { background: #efe3b5; padding: 10px 12px 8px; border-radius: 3px; box-shadow: 0 2px 0 rgba(0,0,0,.18); transform: rotate(-1deg); }
+  .tile:nth-child(2n) { transform: rotate(1.2deg); background: #ece6dc; }
+  .tile:nth-child(3n) { transform: rotate(-.4deg); }
+  .tile .v { font: bold 28px/1.1 var(--hand); }
+  .tile .k { font-size: 14px; color: var(--ink-soft); }
+  .chars { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: 15px; color: var(--ink-soft); }
+  .chars b { color: var(--ink); }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; font-size: 15px; }
+  .filters select, .filters input { font: inherit; color: var(--ink); background: #f6f2ec; border: 2px solid #8d8780; border-radius: 4px; padding: 2px 8px; }
+  .filters input { min-width: 180px; flex: 1; max-width: 300px; }
+
+  .runs { list-style: none; margin: 8px 0 0; padding: 0; }
+  .run { display: grid; grid-template-columns: 84px 1fr; gap: 0 14px; padding: 12px 0; border-bottom: 2px dashed var(--line); }
+  .stamp { align-self: start; text-align: center; font: bold 16px/1 var(--hand); padding: 7px 4px 5px; border: 3px solid currentColor;
+           border-radius: 9px 6px 10px 7px; transform: rotate(-4deg); margin-top: 4px; }
+  .stamp.win { color: var(--ok); } .stamp.death { color: var(--blood); } .stamp.quit { color: var(--ink-soft); }
+  .run h3 { font: bold 20px/1.2 var(--hand); margin: 0; }
+  .run h3 .where { font-weight: normal; color: var(--ink-soft); font-size: 17px; }
+  .run .meta { font-size: 14px; color: var(--ink-soft); margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .chip { font-size: 13px; line-height: 1; padding: 5px 8px 4px; border-radius: 12px; border: 2px solid var(--ink); background: var(--paper-2); }
+  .chip.daily { border-color: var(--gold); color: var(--gold); background: #f3ead0; }
+  .chip.clab, .chip.challenge { border-color: #3f5c7a; color: #2f4a66; background: #e3e8ee; }
+  .chip.seed { border-color: var(--blood); color: var(--blood); }
+  .chip.hard { background: var(--black); color: var(--paper-2); border-color: var(--black); }
+  .chip.genesis { border-style: dashed; }
+  .items { font-size: 14px; margin-top: 6px; color: var(--ink); }
+  .items .t { color: var(--ink-soft); }
+  .more { margin-top: 10px; }
+
+  .settings { margin-top: 10px; padding: 12px; background: var(--paper-2); border-radius: 4px 9px 5px 8px; font-size: 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .settings input[type=number] { font: inherit; width: 90px; color: var(--ink); background: #f6f2ec; border: 2px solid #8d8780; border-radius: 4px; padding: 2px 6px; }
+  .settings .hint { flex-basis: 100%; font-size: 14px; color: var(--ink-soft); margin: 0; }
+  code { font: 14px/1.3 ui-monospace, Consolas, monospace; background: rgba(0,0,0,.07); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+  footer { margin-top: 34px; font-size: 16px; color: var(--ink-soft); }
+  footer details { border-top: 2px dashed var(--line); padding: 10px 0; }
+  footer summary { cursor: pointer; color: var(--ink); font-weight: bold; }
+  footer ul { padding-left: 22px; margin: 6px 0; }
+  footer p { margin: 6px 0; max-width: 72ch; }
+  [hidden] { display: none !important; }
+  @media (max-width: 560px) { .bar h1 { flex-basis: 100%; } .bar .btn { flex: 1 1 0; font-size: 15px; padding: 8px 6px 6px; } .run { grid-template-columns: 64px 1fr; } .stamp { font-size: 13px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <h1>Basementory <span class="count" id="count"></span></h1>
+    <button type="button" class="btn" id="open">Open basementory.txt</button>
+    <input type="file" id="file" accept=".txt,text/plain" aria-label="Open basementory.txt">
+  </div>
+  <div id="msg" aria-live="polite"></div>
+
+  <div class="empty" id="empty">
+    <b>Drop your basementory.txt here</b>
+    <p>or press <i>Open basementory.txt</i>. It is in the game's <code>saves</code> folder once the Basementory mod
+    is on and a run has ended.</p>
+  </div>
+
+  <section id="view" hidden>
+    <div class="tiles" id="tiles"></div>
+    <div class="chars" id="chars"></div>
+
+    <h2>Runs</h2>
+    <div class="filters">
+      <select id="fGame" aria-label="Game"><option value="">All games</option><option value="og">Original</option><option value="wotl">Wrath of the Lamb</option><option value="eternal">Eternal Edition</option></select>
+      <select id="fResult" aria-label="Result"><option value="">Any result</option><option value="win">Wins</option><option value="death">Deaths</option><option value="quit">Quit</option></select>
+      <select id="fChar" aria-label="Character"><option value="">Any character</option></select>
+      <select id="fFlag" aria-label="Special"><option value="">Any run</option><option value="normal">Normal runs</option><option value="daily">Daily Runs</option><option value="clab">Challenge Lab</option><option value="challenge">The game's challenges</option><option value="seed">Chosen seed</option><option value="hard">Hard mode</option><option value="genesis">GenesisConsole</option><option value="continued">Continued</option></select>
+      <input type="search" id="fText" placeholder="Search items, seeds, names..." aria-label="Search">
+    </div>
+    <ul class="runs" id="runs"></ul>
+    <div class="more"><button type="button" class="btn ghost" id="moreBtn" hidden>Show more</button></div>
+
+    <h2>History</h2>
+    <div class="settings">
+      <label for="max">Runs kept</label>
+      <input type="number" id="max" min="1" max="5000" step="1" value="100">
+      <button type="button" class="btn" id="saveMax">Save file</button>
+      <button type="button" class="btn danger" id="clear">Clear history</button>
+      <p class="hint">Both make a new <code>basementory.txt</code> (downloaded): put it in the game's <code>saves</code>
+      folder in place of the old one, while the game is closed. The game keeps the newest runs up to that number.</p>
+    </div>
+  </section>
+
+  <footer>
+    <details>
+      <summary>Where basementory.txt is</summary>
+      <ul>
+        <li>Windows and Linux: the <code>saves</code> folder next to the program</li>
+        <li>Android: <code>IsaacRecomp/saves/</code> in the internal storage</li>
+        <li>Nintendo Switch: <code>sd:/switch/isaac/saves/</code></li>
+      </ul>
+    </details>
+    <details>
+      <summary>What the marks mean</summary>
+      <p><b>Win</b>: the run reached an ending (its furthest one is shown). <b>Death</b>: it died (and wasn't
+      continued). <b>Quit</b>: it was left from the pause screen or started again.</p>
+      <p><b>Daily Run</b>: Flash Seed's run of the day (its date and theme). <b>Challenge Lab</b>: one of your own
+      challenges. <b>Challenge</b>: one of the game's. <b>Chosen seed</b>: a seed picked at the character select.
+      <b>Hard</b>: Eternal Edition's hard mode. <b>GenesisConsole</b>: the cheat console was on.
+      <b>Continued</b>: Continuum saved the run and it was played on later. Time is game time (only while you can move).</p>
+    </details>
+  </footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  var ITEMS = {"1":"The Sad Onion","2":"The Inner Eye","3":"Spoon Bender","4":"Max's Head","5":"My Reflection","6":"Number One","7":"Blood of the Martyr","8":"Brother Bobby","9":"Skatole","10":"Halo of Flies","11":"1up!","12":"Magic Mushroom","13":"The Virus","14":"Roid Rage","15":"<3","16":"Raw Liver","17":"Skeleton Key","18":"A Dollar","19":"Boom!","20":"Transcendence","21":"The Compass","22":"Lunch","23":"Dinner","24":"Dessert","25":"Breakfast","26":"Rotten Meat","27":"Wooden Spoon","28":"The Belt","29":"Mom's Underwear","30":"Mom's Heels","31":"Mom's Lipstick","32":"Wire Coat Hanger","33":"The Bible","34":"The Book of Belial","35":"The Necronomicon","36":"The Poop","37":"Mr. Boom","38":"Tammy's Head","39":"Mom's Bra","40":"Kamikaze!","41":"Mom's Pad","42":"Bob's Rotten Head","43":"Pills here!","44":"Teleport!","45":"Yum Heart","46":"Lucky Foot","47":"Doctor's Remote","48":"Cupid's Arrow","49":"Shoop da Whoop!","50":"Steven","51":"Pentagram","52":"Dr. Fetus","53":"Magneto","54":"Treasure Map","55":"Mom's Eye","56":"Lemon Mishap","57":"Distant Admiration","58":"Book of Shadows","59":"Wiggle Worm","60":"The Ladder","61":"Tarot Card","62":"Charm of the Vampire","63":"The Battery","64":"Steam Sale","65":"Anarchist Cookbook","66":"The Hourglass","67":"Sister Maggy","68":"Technology","69":"Chocolate Milk","70":"Growth Hormones","71":"Mini Mush","72":"Rosary","73":"Cube of Meat","74":"A Quarter","75":"PHD","76":"X-Ray Vision","77":"My Little Unicorn","78":"Book of Revelations","79":"The Mark","80":"The Pact","81":"Dead Cat","82":"Lord of the Pit","83":"The Nail","84":"We Need to Go Deeper!","85":"Deck of Cards","86":"Monstro's Tooth","87":"Loki's Horns","88":"Little Chubby","89":"Spider Bite","90":"The Small Rock","91":"Spelunker Hat","92":"Super Bandage","93":"The Gamekid","94":"Sack of Pennies","95":"Robo-Baby","96":"Little C.H.A.D.","97":"The Book of Sin","98":"The Relic","99":"Little Gish","100":"Little Steve","101":"The Halo","102":"Mom's Bottle of Pills","103":"The Common Cold","104":"The Parasite","105":"The Dice","106":"Mr. Mega","107":"The Pinking Shears","108":"The Wafer","109":"Money = Power","110":"Mom's Contacts","111":"The Bean","112":"Guardian Angel","113":"Demon Baby","114":"Mom's Knife","115":"Ouija Board","116":"9 Volt","117":"Dead Bird","118":"Brimstone","119":"Blood Bag","120":"Odd Mushroom (thin)","121":"Odd Mushroom (large)","122":"Whore of Babylon","123":"Monster Manual","124":"Dead Sea Scrolls","125":"Bobby-Bomb","126":"Razor Blade","127":"Forget Me Now","128":"Forever Alone","129":"Bucket of Lard","130":"A Pony","131":"Bomb Bag","132":"A Lump of Coal","133":"Guppy's Paw","134":"Guppy's Tail","135":"IV Bag","136":"Best Friend","137":"Remote Detonator","138":"Stigmata","139":"Mom's Purse","140":"Bob's Curse","141":"Pageant Boy","142":"Scapular","143":"Speed Ball","144":"Bum Friend","145":"Guppy's Head","146":"Prayer Card","147":"Notched Axe","148":"Infestation","149":"Ipecac","150":"Tough Love","151":"The Mulligan","152":"Technology 2","153":"Mutant Spider","154":"Chemical Peel","155":"The Peeper","156":"Habit","157":"Bloody Lust","158":"Crystal Ball","159":"Spirit of the Night","160":"Crack the Sky","161":"Ankh","162":"Celtic Cross","163":"Ghost Baby","164":"The Candle","165":"Cat-o-nine-tails","166":"D20","167":"Harlequin Baby","168":"Epic Fetus","169":"Polyphemus","170":"Daddy Longlegs","171":"Spider Butt","172":"Sacrificial Dagger","173":"Mitre","174":"Rainbow Baby","175":"Dad's Key","176":"Stem Cells","177":"Portable Slot","178":"Holy Water","179":"Fate","180":"The Black Bean","181":"White Pony","182":"Sacred Heart","183":"Tooth Picks","184":"Holy Grail","185":"Dead Dove","186":"Blood Rights","187":"Guppy's Hairball","188":"Abel","189":"SMB Super Fan!","190":"Pyro","191":"3 Dollar Bill","192":"Telepathy for Dummies","193":"MEAT!","194":"Magic 8 Ball","195":"Mom's Coin Purse","196":"Squeezy","197":"Jesus Juice","198":"Box","230":"The Void Shard","231":"Black Mirror","232":"Nothing","233":"Piggy Bomb","234":"Penny Shot","235":"Bumba Friend"};
+  var GAME = { og: 'Original', wotl: 'Wrath of the Lamb', eternal: 'Eternal' };
+  var FLOOR = ['', 'Basement 1', 'Basement 2', 'Caves 1', 'Caves 2', 'The Depths 1', 'The Depths 2', 'The Womb 1', 'The Womb 2', 'Sheol', '', 'The Chest'];
+  var FLOOR2 = ['', 'Cellar 1', 'Cellar 2', 'Catacombs 1', 'Catacombs 2', 'Necropolis 1', 'Necropolis 2', 'Utero 1', 'Utero 2', 'Cathedral', '', 'The Chest'];
+  var CHARS = ['Isaac', 'Magdalene', 'Cain', 'Judas', '???', 'Eve', 'Samson', 'The Gone', 'Bumba'];
+  var runs = [], max = 100, shown = 60;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function say(cls, html) { $('msg').innerHTML = cls ? '<p class="' + cls + '">' + html + '</p>' : ''; }
+  function mmss(s) { s = Math.max(0, s | 0); var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x; }
+  function floorOf(r) { var c = r.chaps | 0; if (r.game === 'og' || !r.alt) return FLOOR[c] || ('Floor ' + c); return FLOOR2[c] || FLOOR[c] || ('Floor ' + c); }
+  function itemName(id) { return ITEMS[id] || ('Item ' + id); }
+
+  function load(text) {
+    var lines = String(text).replace(/^﻿/, '').split(/\r?\n/), list = [], m = 100, bad = 0, head = false;
+    lines.forEach(function (l) {
+      l = l.trim(); if (!l) return;
+      var o; try { o = JSON.parse(l); } catch (e) { bad++; return; }
+      if (o && o.basementory) { head = true; if (o.max >= 1) m = Math.min(5000, o.max | 0); return; }
+      if (o && o.result) list.push(o);
+    });
+    if (!head && !list.length) { say('msg', 'That doesn\'t look like a Basementory file. It is <code>saves/basementory.txt</code>.'); return; }
+    runs = list.reverse(); max = m; shown = 60;
+    $('max').value = max;
+    say(bad ? 'msg' : '', bad ? bad + ' line(s) could not be read and were skipped.' : '');
+    render();
+  }
+
+  function summary() {
+    var w = 0, d = 0, q = 0, t = 0, best = null, per = {}, daily = 0;
+    runs.forEach(function (r) {
+      if (r.result === 'win') w++; else if (r.result === 'death') d++; else q++;
+      t += r.time || 0;
+      if ((r.flags || []).indexOf('daily') >= 0 && r.result === 'win') daily++;
+      if (r.result === 'win' && (!best || r.time < best.time)) best = r;
+      var c = per[r.char] || (per[r.char] = { n: 0, w: 0 }); c.n++; if (r.result === 'win') c.w++;
+    });
+    var played = w + d + q;
+    var tiles = [
+      [played, 'runs'], [w, 'wins'], [d, 'deaths'], [q, 'quit'],
+      [played ? Math.round(100 * w / played) + '%' : '-', 'win rate'], [mmss(t), 'time played'],
+      [best ? mmss(best.time) : '-', best ? 'fastest win (' + esc(best.char) + ')' : 'fastest win'], [daily, 'Daily Runs won']
+    ];
+    $('tiles').innerHTML = tiles.map(function (x) { return '<div class="tile"><div class="v">' + x[0] + '</div><div class="k">' + x[1] + '</div></div>'; }).join('');
+    var names = Object.keys(per).sort(function (a, b) { return per[b].n - per[a].n; });
+    $('chars').innerHTML = names.map(function (n) { return '<span><b>' + esc(n) + '</b> ' + per[n].n + ' run' + (per[n].n > 1 ? 's' : '') + ', ' + per[n].w + ' won</span>'; }).join('');
+    var sel = $('fChar'), cur = sel.value;
+    sel.innerHTML = '<option value="">Any character</option>' + CHARS.filter(function (c) { return per[c]; }).map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('');
+    sel.value = per[cur] ? cur : '';
+  }
+
+  function chips(r) {
+    var f = r.flags || [], out = [];
+    if (f.indexOf('daily') >= 0) out.push(['daily', 'Daily Run ' + (r.daily || '') + (r.theme ? ' · ' + r.theme : '')]);
+    if (f.indexOf('clab') >= 0) out.push(['clab', 'Challenge Lab: ' + (r.clab || '?')]);
+    if (r.goal && (f.indexOf('daily') >= 0 || f.indexOf('clab') >= 0)) out.push(['clab', 'Goal: ' + r.goal]);
+    if (f.indexOf('challenge') >= 0) out.push(['challenge', 'Challenge #' + (r.challenge || '?')]);
+    if (f.indexOf('seed') >= 0) out.push(['seed', 'Chosen seed']);
+    if (f.indexOf('hard') >= 0) out.push(['hard', 'Hard']);
+    if (f.indexOf('genesis') >= 0) out.push(['genesis', 'GenesisConsole']);
+    if (f.indexOf('continued') >= 0) out.push(['', 'Continued']);
+    if (r.seed) out.push(['', 'Seed ' + r.seed.slice(0, 4) + ' ' + r.seed.slice(4)]);
+    return out.map(function (c) { return '<span class="chip ' + c[0] + '">' + esc(c[1]) + '</span>'; }).join('');
+  }
+  function matches(r) {
+    var g = $('fGame').value, res = $('fResult').value, ch = $('fChar').value, fl = $('fFlag').value, q = $('fText').value.trim().toLowerCase();
+    if (g && r.game !== g) return false;
+    if (res && r.result !== res) return false;
+    if (ch && r.char !== ch) return false;
+    var f = r.flags || [];
+    if (fl === 'normal' && f.some(function (x) { return x !== 'continued'; })) return false;
+    if (fl && fl !== 'normal' && f.indexOf(fl) < 0) return false;
+    if (q) {
+      var hay = [r.char, r.ending, floorOf(r), r.seed, r.clab, r.daily, r.theme, r.trinket, r.start].concat((r.items || []).map(itemName)).join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+  function render() {
+    $('view').hidden = false; $('empty').hidden = true;
+    $('count').textContent = runs.length + ' of ' + max + ' kept';
+    summary();
+    var list = runs.filter(matches);
+    $('runs').innerHTML = list.slice(0, shown).map(function (r) {
+      var res = r.result === 'win' ? 'win' : r.result === 'death' ? 'death' : 'quit';
+      var label = res === 'win' ? 'WIN' : res === 'death' ? 'DEATH' : 'QUIT';
+      var where = res === 'win' ? (r.ending || 'an ending') : floorOf(r);
+      var items = (r.items || []).map(itemName);
+      return '<li class="run"><div class="stamp ' + res + '">' + label + '</div><div>' +
+        '<h3>' + esc(r.char) + ' <span class="where">· ' + esc(where) + '</span></h3>' +
+        '<div class="meta">' + esc(r.start || '') + ' · ' + esc(GAME[r.game] || r.game || '') + ' · ' + mmss(r.time) +
+        (res === 'win' ? ' · last floor ' + esc(floorOf(r)) : '') + ' · ' + (r.coins | 0) + ' coins</div>' +
+        '<div class="chips">' + chips(r) + '</div>' +
+        '<div class="items">' + (items.length ? esc(items.join(', ')) : '<span class="t">no items</span>') + (r.trinket ? ' <span class="t">· trinket:</span> ' + esc(r.trinket) : '') + '</div>' +
+        '</div></li>';
+    }).join('') || '<li class="run"><div></div><div class="meta">No runs match.</div></li>';
+    $('moreBtn').hidden = list.length <= shown;
+  }
+  ['fGame', 'fResult', 'fChar', 'fFlag'].forEach(function (id) { $(id).addEventListener('change', function () { shown = 60; render(); }); });
+  $('fText').addEventListener('input', function () { shown = 60; render(); });
+  $('moreBtn').addEventListener('click', function () { shown += 100; render(); });
+
+  function download(text) {
+    var blob = new Blob([text], { type: 'text/plain' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'basementory.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+  function fileText(list, m) {
+    var keep = list.slice(0, m).reverse();   // (oldest first, as the game writes it)
+    return JSON.stringify({ basementory: 1, max: m }) + '\n' + keep.map(function (r) { return JSON.stringify(r); }).join('\n') + (keep.length ? '\n' : '');
+  }
+  $('saveMax').addEventListener('click', function () {
+    var m = Math.max(1, Math.min(5000, parseInt($('max').value, 10) || 100));
+    $('max').value = m;
+    var cut = Math.max(0, runs.length - m);
+    download(fileText(runs, m));
+    runs = runs.slice(0, m); max = m; render();
+    say('done', 'Saved <b>basementory.txt</b> (keeps ' + m + ' runs' + (cut ? ', ' + cut + ' older ones left out' : '') + '). Put it in the game\'s <code>saves</code> folder, replacing the one there.');
+  });
+  $('clear').addEventListener('click', function () {
+    if (!window.confirm('Clear the whole history? The new file has no runs (the game keeps ' + max + ' from now on).')) return;
+    download(fileText([], max));
+    runs = []; render();
+    say('done', 'Saved an empty <b>basementory.txt</b>. Put it in the game\'s <code>saves</code> folder, replacing the one there.');
+  });
+
+  function readFile(f) {
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { load(String(r.result)); };
+    r.onerror = function () { say('msg', 'That file could not be read. Try opening it again.'); };
+    r.readAsText(f);
+  }
+  $('open').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () { readFile(this.files[0]); this.value = ''; });
+  var depth = 0;
+  document.addEventListener('dragenter', function (e) { e.preventDefault(); depth++; document.body.classList.add('over'); });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; document.body.classList.remove('over'); } });
+  document.addEventListener('drop', function (e) { e.preventDefault(); depth = 0; document.body.classList.remove('over'); readFile(e.dataTransfer && e.dataTransfer.files[0]); });
+})();
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@ struct UiModel {
     std::vector<UiRow> rows;
     int sel = -1;
     bool capturing = false, blink = false;
+    int padStyle = -1;   // >= 0: values may hold controller buttons ('\x01' + (char)(input + 32)), drawn as that
+                         // controller's (0 Xbox, 1 PlayStation, 2 Nintendo)
 };
 void uiPublish(const UiModel& m);          // main thread
 int uiHitRow(double sx, double sy);        // main thread: row at a stage point (-1 panel, no row; -2 outside)

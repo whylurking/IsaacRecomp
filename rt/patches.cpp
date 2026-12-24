@@ -3,6 +3,8 @@
 //  - options menu without the options that depended on Zinc/Flash and do nothing here.
 #include "display.h"
 #include "mods.h"
+#include "controls.h"
+#include <SDL.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -187,16 +189,33 @@ static void patchOptionsShape() {
     }
     s->hitPolys.clear(); s->hitBuilt = false;
 }
-// the note "(press F anytime to change to full)" is in shape 1253 (fill 2): it moves up with its row
+// the note "(press F anytime to change to full)" is in shape 1253 (fill 2): it moves up with its row. It is taken
+// out into a shape of its own (g_fsNote), placed over 1253 by tweakOptions: shown while the fullscreen keys are the
+// original ones; rebound, a note of ours names the key instead (controls.h, A_FULLSCREEN)
+static uint16_t g_fsNote = 0; static RectF g_fsNoteR; static uint32_t g_fsNoteArgb = 0xff4a4744u;
 static void patchOptionsNote() {
     CharDef* cd = g_movie.get(ids()->optNote); if (!cd || cd->type != CH_SHAPE) return;
     ShapeDef* s = (ShapeDef*)cd; shapeEnsure(s); s->pinned = true;   // (lean loading: patched shapes stay parsed)
     if (s->layers.empty() || s->layers[0].fillPaths.size() < 3) return;
     Path& P = s->layers[0].fillPaths[2];
-    for (auto& sp : splitPath(P))
-        if (sp.x0 >= 270 && sp.y0 >= 140 && sp.y1 <= 192)
-            for (size_t k = sp.p0; k < sp.p1; k += 2) P.pts[k + 1] += kFullDy;
+    Path note, rest; RectF r{1e9f, 1e9f, -1e9f, -1e9f};
+    for (auto& sp : splitPath(P)) {
+        const bool isNote = sp.x0 >= 270 && sp.y0 >= 140 && sp.y1 <= 192;
+        Path& o = isNote ? note : rest;
+        o.verbs.insert(o.verbs.end(), P.verbs.begin() + sp.v0, P.verbs.begin() + sp.v1);
+        for (size_t k = sp.p0; k < sp.p1; k += 2) {
+            const float x = P.pts[k], y = P.pts[k + 1] + (isNote ? kFullDy : 0);
+            o.pts.push_back(x); o.pts.push_back(y);
+            if (isNote) { r.x0 = std::min(r.x0, (double)x); r.y0 = std::min(r.y0, (double)y); r.x1 = std::max(r.x1, (double)x); r.y1 = std::max(r.y1, (double)y); }
+        }
+    }
+    if (note.verbs.empty()) return;
+    P = std::move(rest);
     s->hitPolys.clear(); s->hitBuilt = false;
+    auto* n = new ShapeDef(); n->type = CH_SHAPE; n->pinned = true;
+    ShapeLayer L; L.fills.push_back(s->layers[0].fills[2]); L.fillPaths.push_back(std::move(note));
+    n->layers.push_back(std::move(L)); n->bounds = r;
+    g_fsNote = synthAddChar(n); g_fsNoteR = r; g_fsNoteArgb = s->layers[0].fills[2].argb;
 }
 // controls screen (shape 1337): "Game pad?: use JoyToKey (google it!)" no longer applies, the recomp
 // supports controllers directly
@@ -219,9 +238,50 @@ static void patchControlsShape() {
 void applyLoadPatches() { if (ids()) { patchOptionsShape(); patchOptionsNote(); patchControlsShape(); } }
 
 static void setY(DisplayObject* d, double y) { if (d && std::fabs(d->m.ty - y) > 1e-6) { d->m.ty = y; d->scriptXform = true; } }
+// the fullscreen note over the options page's shape: the game's own (the original keys), or ours naming the key
+static void fullscreenNote(MovieClip* p) {
+    if (!g_fsNote) return;
+    DisplayObject* base = nullptr; DisplayObject* mine = nullptr; DisplayObject* ours = nullptr;
+    static std::string oursText;
+    for (DisplayObject* k : p->kids) {
+        if (k->charId == ids()->optNote) base = k;
+        else if (k->name && k->name->s == "__fsnote") mine = k;
+        else if (k->name && k->name->s == "__fsnote2") ours = k;
+    }
+    if (!base) return;
+    if (!mine) { mine = synthPut(p, g_fsNote, 30001, 0, 0, "__fsnote"); if (!mine) return; }
+    mine->m = base->m; mine->scriptXform = true;
+    const bool custom = fullscreenKeysCustom();
+    mine->visible = !custom;
+    std::string key;
+    for (int k = 0; k < kMaxBind && key.empty(); k++) if (int sym = g_bind.kb[A_FULLSCREEN][k]) key = SDL_GetKeyName(sym);
+    // as the game's: "(press F anytime" and below, smaller, "to change to full)"
+    const std::string text = custom && !key.empty() ? key : std::string();
+    if (text != oursText) {
+        for (DisplayObject* k : std::vector<DisplayObject*>(p->kids)) if (k->name && (k->name->s == "__fsnote2" || k->name->s == "__fsnote3")) removeObject(k);
+        ours = nullptr; oursText = text;
+    }
+    if (text.empty() || ours) { if (ours) ours->m = base->m; return; }
+    const float h = (float)(g_fsNoteR.y1 - g_fsNoteR.y0), H1 = h * 0.36f, H2 = h * 0.24f;
+    uint16_t l1 = synthHandText("(press " + text + " anytime", H1, g_fsNoteArgb, nullptr);
+    uint16_t l2 = synthHandText("to change to full)", H2, g_fsNoteArgb, nullptr);
+    Mat m1; m1.tx = g_fsNoteR.x0; m1.ty = g_fsNoteR.y0 + h * 0.08;
+    Mat m2; m2.tx = g_fsNoteR.x0 + h * 0.25; m2.ty = g_fsNoteR.y0 + h * 0.62;
+    // (one clip "__fsnote2" with both lines, moved with the page's shape)
+    MovieClip* c = createEmptyMovieClip(p, intern("__fsnote2"), 30002);
+    if (!c) return;
+    if (DisplayObject* d = synthPut(c, l1, 1, 0, 0)) { d->m = m1; d->scriptXform = true; }
+    if (DisplayObject* d = synthPut(c, l2, 2, 0, 0)) { d->m = m2; d->scriptXform = true; }
+    c->m = base->m; c->scriptXform = true;
+}
 static void tweakOptions(MovieClip* p) {
     const GameIds* g = ids();
-    if (!g || !p || p->kind != OK_CLIP || !p->def || p->def->id != g->optSprite || p->cur != 5) return;
+    if (!g || !p || p->kind != OK_CLIP || !p->def || p->def->id != g->optSprite) return;
+    if (p->cur != 5) {   // (another page: our notes go - placed by us, the page's frames don't remove them)
+        for (DisplayObject* k : std::vector<DisplayObject*>(p->kids)) if (k->name && k->name->s.compare(0, 8, "__fsnote") == 0) removeObject(k);
+        return;
+    }
+    fullscreenNote(p);
     for (DisplayObject* k : p->kids) {
         const std::string n = k->name ? k->name->s : std::string();
         if ((n.size() == 3 && n[0] == 'b' && n[1] == 'q') || (n.size() == 2 && n[0] == 'r' && n[1] >= '0' && n[1] <= '9') ||
@@ -321,6 +381,17 @@ void recompPatchesTick() {
         Value so = getMemK(root, intern("so"));
         Value data = so.isObj() ? getMemK(so, intern("data")) : VUNDEF;
         if (data.isObj()) { setMemK(data, intern("full"), Value::boolean(g_isFullscreen.load())); g_fsSynced = true; }
+    }
+    // Shooting with the mouse (md, set by the game's mouse listener on a press, cleared on the release): each room
+    // and floor makes its own listener and removes the others. A press while there is no room (the floor
+    // transition, the boss intro) reaches the previous room's listener, whose room is gone: md lands in _global; its
+    // release comes
+    // when the new room's listener is the only one, and that one clears its own md - the other stayed true: Isaac shot
+    // towards where the press was, in every room, and a charged shot never let go (Android: a finger put down during
+    // a transition and held into play, #54). md only holds while a button is down: with none down, it is cleared.
+    if (!g_player.mouseDown) {
+        for (Value o : {root, Value(vm.global)})
+            if (o.isObj() && truthy(getMemK(o, intern("md")))) setMemK(o, intern("md"), Value::boolean(false));
     }
     Value paus = getMemK(root, intern("paus"));
     if (paus.isObj() && paus.o->kind == OK_CLIP) tweakOptions((MovieClip*)paus.o);

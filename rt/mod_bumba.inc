@@ -933,7 +933,7 @@ void bumbaStartRun(const Value& a) {
         s_bFill = 3; s_bSoulWait = 4;
     }
     S(R, "coins", Value(5.0)); S(R, "bombs", Value(0.0)); S(R, "keys", Value(0.0));
-    if (bunlocked(B_CONTACT)) {   // Mom's Contact, as the game gives a character's starting items
+    if (bunlocked(B_CONTACT) || clabCharacter() == 8) {   // (a Daily Run: always, the same run for everyone) Mom's Contact, as the game gives a character's starting items
         giveStartItem(a, 110);
     }
     logf("bumba: a run as Bumba\n");
@@ -975,9 +975,9 @@ void bumbaTickImpl(const ModInfo&) {
     bool newRun = truthy(V(R, "newstartt"));
     static uint32_t serial = 0; bool restarted = modsRunSerial() != serial; serial = modsRunSerial();
     if (s_bRunning && (frame == 5 || newRun || restarted)) { s_bRunning = false; s_bumbaRun = false; }
-    if (!s_bRunning && play && !newRun && frame != 5) {
+    if (!s_bRunning && play && !newRun && frame != 5 && !continuumResuming()) {   // (a run Continuum brings back: bumbaResume)
         s_bRunning = true;
-        s_bumbaRun = clabCharacter() < 0 && s_selX == X_BUMBA && bunlocked(B_BUMBA);
+        { int lab = clabCharacter(); s_bumbaRun = lab >= 0 ? lab == 8 : s_selX == X_BUMBA && bunlocked(B_BUMBA); }   // (a Challenge Lab / Daily Run: its own character)
         if (s_bumbaRun) bumbaStartRun(a);
         s_bTicks = 0;
     }

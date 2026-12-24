@@ -42,6 +42,7 @@ int clabCharacter();   // mod_challengelab.cpp
 bool clabRunActive();
 extern bool g_saveLocked;
 extern std::string g_modsSaveDir;
+bool continuumResuming();   // mod_continuum.cpp
 extern void (*g_soSaveHook)(const Value& data, bool before);
 void extrasTick();   // (below: what The Gone and Bumba share)
 
@@ -913,7 +914,7 @@ void thegoneTick(const ModInfo& mod) {
     bool newRun = truthy(V(R, "newstartt"));
     static uint32_t serial = 0; bool restarted = modsRunSerial() != serial; serial = modsRunSerial();
     if (s_running && (frame == 5 || newRun || restarted)) { s_running = false; s_goneRun = false; }
-    if (!s_running && play && !newRun && frame != 5) {
+    if (!s_running && play && !newRun && frame != 5 && !continuumResuming()) {   // (a run Continuum brings back: goneResume)
         s_running = true;
         int lab = clabCharacter();   // (a Challenge Lab run: its own character)
         s_goneRun = lab >= 0 ? lab == 7 : s_selX == X_GONE && unlocked(U_GONE);
@@ -932,7 +933,8 @@ void thegoneTick(const ModInfo& mod) {
     stripD6(a, ++s_goneTicks < 450);
     if (s_buffedOpt && clabCharacter() < 0) { hookGameFn(g_wDmgdoB, a, wDmgdoBuffed); if (play) buffedTick(a); }
     Value p = V(a, "player"), ups = V(R, "ups"), aups = V(a, "ups");
-    if (p.isObj() && !getenv("ISAAC_GONE_NOHP")) {
+    static const bool noHp = getenv("ISAAC_GONE_NOHP"), noHud = getenv("ISAAC_GONE_NOHUD"), noCx = getenv("ISAAC_GONE_NOCX");   // (testing)
+    if (p.isObj() && !noHp) {
         // (the original game only hurts a player with hp > 0: there red hearts are kept at half a heart, which is
         // never drawn - the HUD's hearts are hidden - and no soul heart (armor 0): a hit takes the half heart, dead.
         // With a soul heart the hit took it and he lived on: that game recomputes his heart containers (mhp) every
@@ -948,13 +950,13 @@ void thegoneTick(const ModInfo& mod) {
     if (num(V(R, "catlives")) != 0) S(R, "catlives", Value(0.0));
     // drawn: no hearts in the HUD, and a white body
     Value hud = V(R, "hud"), lif = V(hud, "lif");
-    if (!getenv("ISAAC_GONE_NOHUD") && lif.isObj() && lif.o->isDisplay()) g_snapOv[(DisplayObject*)lif.o].hide = true;
+    if (!noHud && lif.isObj() && lif.o->isDisplay()) g_snapOv[(DisplayObject*)lif.o].hide = true;
     if (hud.isObj() && hud.o->kind == OK_CLIP && (!g_hudPatch || g_hudPatch->removed || g_hudPatch->parent != (MovieClip*)hud.o)) {
         g_hudPatch = createEmptyMovieClip((MovieClip*)hud.o, intern("__thegone"), 1047920);
         int dp = 1;
         if (g_hudPatch) modui::rect(g_hudPatch, dp, 498, 2, 92, 22, 0xff1b1818u);
     }
-    if (p.isObj() && p.o->isDisplay() && !getenv("ISAAC_GONE_NOCX")) {
+    if (p.isObj() && p.o->isDisplay() && !noCx) {
         SnapOv& o = g_snapOv[(DisplayObject*)p.o];
         o.hasCx = true;
         if (game() == "og") { o.cx.rm = o.cx.gm = o.cx.bm = 0.3f; o.cx.ra = o.cx.ga = o.cx.ba = 175; }   // (pale: no dark body to turn)
@@ -1009,7 +1011,8 @@ void cardsTick() {
     if (last == g_player.tick) return;
     last = g_player.tick;
     const int who = goneRunNow() ? 0 : bumbaRunNow() ? 1 : -1;
-    if (who < 0 || getenv("ISAAC_NOCARDS")) return;
+    static const bool off = getenv("ISAAC_NOCARDS");   // (testing)
+    if (who < 0 || off) return;
     const CardIds* ids = nullptr;
     for (const CardIds& c : kCardIds) if (game() == c.game) ids = &c;
     Value d = V(root(), "d");

@@ -13,8 +13,13 @@ SDL2 (https://libsdl.org) — zlib license:
 PlutoVG (https://github.com/sammycage/plutovg) — MIT license, Copyright (c) 2020-2025 Samuel Ugochukwu.
   Modified: bilinear texture sampling with clamped edges and a "saturate" compositing operator
   (plutovg-blend.c).
-dr_mp3 (https://github.com/mackron/dr_libs) — public domain (Unlicense) or MIT-0, David Reid.
+dr_mp3, dr_flac, dr_wav (https://github.com/mackron/dr_libs) — public domain (Unlicense) or MIT-0, David Reid.
+stb_vorbis (https://github.com/nothings/stb) — public domain or MIT, Sean Barrett.
 stb_image (https://github.com/nothings/stb) — public domain or MIT, Sean Barrett.
+Kalam (https://github.com/itfoundry/kalam) — SIL Open Font License 1.1, Indian Type Foundry. A subset is
+  embedded for the in-game Atlas's text (third_party/fonts/Kalam-OFL.txt in the source).
+DejaVu Sans Mono (https://dejavu-fonts.github.io/) — Bitstream Vera / DejaVu licence (free). A subset is embedded
+  for the in-game Atlas (third_party/fonts/DejaVu-LICENSE.txt in the source).
 
 The Binding of Isaac © Edmund McMillen and Florian Himsl. This package contains no game assets:
 they are read at runtime from the user's own copy of the game (Isaac.exe from Steam).

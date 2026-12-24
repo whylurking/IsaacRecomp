@@ -15,7 +15,7 @@
 // kills, teller() + tar teleports, newstart() changes floor. Stats the game recomputes all the time are held by
 // wrapping its functions on _root.a (dmgdo: damage, firr: tears, create: range and shot speed of the player's tears,
 // playerhurt: god mode), like the analog-movement wrapper of dirkey (patches.cpp), and _root.playsp (speed) with
-// the write guard. See NOTES.md "v1.5: GenesisConsole" and tools/genesis_wiki.html.
+// the write guard. See NOTES.md "v1.5: GenesisConsole" and tools/atlas.html#genesis.
 #include "mods.h"
 #include "mod_hook.h"
 #include "core.h"
@@ -1121,6 +1121,11 @@ void genesisInit(const ModInfo& m) {
     g_writeGuard = writeGuard;
     loadHistory();
     logf("mods: GenesisConsole is on: nothing is saved and nothing can be unlocked\n");
+}
+void genesisOff() {   // (mods read again before a game starts - the Atlas changed them: the console may be off now)
+    if (!s_active) return;
+    s_active = false; s_open = false; g_saveLocked = false;
+    if (g_writeGuard == writeGuard) g_writeGuard = nullptr;
 }
 bool genesisActive() { return s_active.load(); }
 bool genesisOpen() { return s_open.load(); }

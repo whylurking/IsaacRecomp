@@ -14,6 +14,19 @@
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
 #include "../third_party/drmp3.h"
+#ifndef __PSP__   // (LAQ, laq.inc)
+#include "../third_party/dr_flac.h"
+#include "../third_party/dr_wav.h"
+#define STB_VORBIS_HEADER_ONLY
+#include "../third_party/stb_vorbis.c"
+#undef STB_VORBIS_HEADER_ONLY
+#include <thread>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <complex>
+#include <cmath>
+#endif
 
 namespace fl {
 extern std::vector<std::function<void(Tracer&)>> g_rootTracers;
@@ -300,6 +313,7 @@ static std::string bestNonController() {
     }
     return best;
 }
+static bool g_driverChosen = false;   // (isaac.ini audio_driver: no other back end tried)
 static void devMix(void* u, Uint8* stream, int len);
 static bool openDevice(const std::string& name, bool quiet = false) {
     SDL_AudioSpec want{}, have{};
@@ -323,6 +337,21 @@ void audioInit(bool device) {
         if (!other.empty()) def = other;
     }
     if (def.empty() || !openDevice(def)) openDevice(std::string());
+    // no output with SDL's first back end (Windows: WASAPI): the others are tried in turn (DirectSound, then the
+    // old waveOut; Linux: PipeWire, PulseAudio, ALSA) - unless isaac.ini chose one
+    if (!g_dev && !g_driverChosen && !kIsAndroid && !kIsSwitch && !kIsPsp) {
+        const char* first = SDL_GetCurrentAudioDriver();
+        std::string tried = first ? first : "";
+        for (int i = 0, n = SDL_GetNumAudioDrivers(); i < n && !g_dev; i++) {
+            const char* drv = SDL_GetAudioDriver(i);
+            if (!drv || tried == drv || !strcmp(drv, "dummy") || !strcmp(drv, "disk")) continue;
+            SDL_AudioQuit();
+            if (SDL_AudioInit(drv) != 0) { logf("audio: back end %s: %s\n", drv, SDL_GetError()); continue; }
+            logf("audio: trying the %s back end\n", drv);
+            openDevice(std::string());
+        }
+        if (!g_dev) { SDL_AudioQuit(); SDL_AudioInit(nullptr); }
+    }
     g_wantDev = true;
     if (!g_dev) logf("audio: no output device: the game goes on without sound (it is tried again when a device appears)\n");
     g_rootTracers.push_back([](Tracer& tr) { for (auto& c : g_chans) if (c.active || c.decOk) tr.mark(c.owner); });
@@ -342,7 +371,7 @@ void audioDevicesChanged(double now) {
 // stream failed again and again (issue #55: no sound and the game crawling): when the device takes far fewer samples
 // than it plays for 4 s running, SDL's other Android back end (OpenSL ES) takes over - unless isaac.ini chose one.
 static std::atomic<uint64_t> g_devFrames{0};
-static bool g_driverChosen = false, g_driverSwitched = false;
+static bool g_driverSwitched = false;
 void audioDriverChosen(bool chosen) { g_driverChosen = chosen; }
 static void devMix(void* u, Uint8* stream, int len) {
     mix(u, stream, len);
@@ -414,6 +443,8 @@ void audioDeviceTick(double now) {
     }
 }
 
+#include "laq.inc"   // (the LAQ mod: the player's own soundtrack instead of the game's MP3 music)
+
 // a free channel, returned locked. All in use: the oldest one that isn't music is taken over; if every channel is
 // playing music (or a loop), the new sound is not played (as Flash does past its channel limit).
 static Chan* allocChan() {
@@ -440,6 +471,13 @@ int soundStart(SoundDef* s, double offsetSec, int loops, Object* owner, float vo
     if (!data) { bytes = soundBytes(s); if (!bytes || bytes->empty()) return -1; data = bytes->data(); size = bytes->size(); }
     std::shared_ptr<PcmClip> clip = kPcmBudget ? pcmFind(s) : nullptr;
     uint64_t skip = s->seek > 0 ? (uint64_t)s->seek : 0;
+#ifndef __PSP__
+    if (!clip) if (auto lc = laqClip(s)) {   // (LAQ: frames counted at the file's rate - the game's skip too)
+        static const double kR[4] = {5512.5, 11025, 22050, 44100};
+        skip = (uint64_t)std::llround(skip * (double)lc->rate / kR[s->rate & 3]);
+        clip = lc;
+    }
+#endif
     if (clip && clip->base > skip + (uint64_t)std::max(0.0, offsetSec * clip->rate)) clip.reset();
     Chan* c = allocChan();
     if (!c) return -1;

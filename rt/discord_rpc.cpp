@@ -39,7 +39,9 @@ void logf(const char* fmt, ...);
 #if DISCORD_RPC
 namespace {
 struct Want { std::string app, details, state; int64_t start = 0; bool on = false; };
-std::mutex g_mx; std::condition_variable g_cv;
+// (made once and never destroyed: at exit glibc's condition variable destructor waits for the worker still waiting on
+// it, and the program never ended)
+std::mutex& g_mx = *new std::mutex; std::condition_variable& g_cv = *new std::condition_variable;
 Want g_want; bool g_changed = false;
 std::chrono::steady_clock::time_point g_lastCall;   // (no word from the game for 6 s - Good Saac turned off: nothing shown)
 std::thread g_thread; bool g_started = false;

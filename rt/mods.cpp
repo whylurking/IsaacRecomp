@@ -25,7 +25,7 @@ static bool validId(const std::string& s) {
     for (char c : s) if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
     return true;
 }
-static const char* kEngines[] = {"staton", "genesis", "widesaac", "pilllog", "itemnomicon", "basetime", "thegone", "rainbow", "goodsaac", "continuum", "challengelab", "marksman", "flashseed", "bumba"};   // the built-in engines (mods.h)
+static const char* kEngines[] = {"staton", "genesis", "widesaac", "pilllog", "itemnomicon", "basetime", "thegone", "rainbow", "goodsaac", "continuum", "challengelab", "marksman", "flashseed", "bumba", "laq", "basementory"};   // the built-in engines (mods.h)
 
 static bool parseMod(const std::string& path, const std::string& file, ModInfo& m) {
     FILE* f = platformFopen(path, "rb"); if (!f) return false;
@@ -127,10 +127,11 @@ std::string g_modsDir;   // the mods folder (ending in a separator)
 void modsInit(const std::string& dir, const std::string& enabledList) {
     g_modsDir = dir;
     g_mods.clear();
+    genesisOff();
     std::vector<std::string> names;
     if (!platformListDir(dir, names)) { if (platformMkdir(dir.substr(0, dir.size() - 1))) logf("mods: created %s\n", dir.c_str()); }
     // mods/mods.txt: which mods are on and their options, one [id] section each (written by the program, edited by
-    // hand or made by tools/mod_manager.html). Without it (versions before 1.5's last ones): mods/enabled.txt, or
+    // hand or made by tools/atlas.html#mods). Without it (versions before 1.5's last ones): mods/enabled.txt, or
     // isaac.ini's "mods =" line, and each .mod file's own options; mods.txt is then written from them.
     struct TxtSec { bool hasOn = false, on = false; std::map<std::string, std::string> opts; };
     std::map<std::string, TxtSec> txt; bool haveTxt = false;
@@ -226,7 +227,7 @@ void modsInit(const std::string& dir, const std::string& enabledList) {
         std::string out =
             "; IsaacRecomp - mods.txt: which mods are on, and their options.\n"
             "; Change it with any text editor: \"on = 1\" turns a mod on, \"on = 0\" turns it off; the lines under it are\n"
-            "; its options, each one explained just above it. tools/mod_manager.html can also make this file for you.\n"
+            "; its options, each one explained just above it. tools/atlas.html#mods can also make this file for you.\n"
             "; The game reads it when it starts. A new mod put in this folder is added here by itself (off).\n";
         for (auto& m : g_mods) {
             auto it = txt.find(m.id);
@@ -268,8 +269,16 @@ ModInfo* modFind(const std::string& q) {
     return n == 1 ? one : nullptr;
 }
 const ModInfo* modActive(const char* engine) {
-    for (auto& m : g_mods) if (m.enabled && m.engine == engine) return &m;
+    for (auto& m : g_mods) if ((m.enabled || m.forced) && m.engine == engine) return &m;
     return nullptr;
+}
+void modForce(const char* engine, bool on) {
+    for (auto& m : g_mods) {
+        if (m.engine != engine || !m.known) continue;
+        if (on) { if (m.enabled) return; if (!m.forced) logf("mods: %s on for this run (Challenge Lab)\n", m.name.c_str()); m.forced = true; return; }
+        if (m.forced) logf("mods: %s off again\n", m.name.c_str());
+        m.forced = false;
+    }
 }
 // ---- new runs: the game's newstart(true) (from the menu's run start, Replay after dying, R held) - wrapped on _root.a
 // (a new clip with each room) while a mod needs to know (BaseTime, The Gone)
@@ -309,7 +318,7 @@ static void hideUnplacedTears() {
 }
 
 void modsTick() {
-    { bool want = false; for (auto& m : g_mods) want |= m.enabled && (m.engine == "basetime" || m.engine == "thegone" || m.engine == "challengelab" || m.engine == "flashseed" || m.engine == "bumba"); if (want) hookNewstart(); }
+    { bool want = false; for (auto& m : g_mods) want |= (m.enabled || m.forced) && (m.engine == "basetime" || m.engine == "thegone" || m.engine == "challengelab" || m.engine == "flashseed" || m.engine == "bumba" || m.engine == "basementory"); if (want) hookNewstart(); }
     g_snapOv.clear();   // (each mod adds its snapshot-only changes again every tick)
     hideUnplacedTears();
     static const bool prof = getenv("ISAAC_MODPROF") != nullptr;   // (testing: time spent in each mod, at exit)
@@ -317,7 +326,7 @@ void modsTick() {
     static uint32_t ticks = 0;
     if (prof && ++ticks % 3000 == 0) for (auto& t : times) logf("[modprof] %s: mean %.3f ms, max %.2f ms\n", t.first.c_str(), t.second.first / ticks, t.second.second);
     for (auto& m : g_mods) {
-        if (!m.enabled) continue;
+        if (!m.enabled && !m.forced) continue;
         auto t0 = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
         struct Done { bool on; std::chrono::steady_clock::time_point t0; const std::string& e; ~Done() {
             if (!on) return;
@@ -336,8 +345,14 @@ void modsTick() {
         else if (m.engine == "continuum") continuumTick(m);
         else if (m.engine == "challengelab") challengelabTick(m);
         else if (m.engine == "marksman") marksmanTick(m);
-        else if (m.engine == "flashseed") flashseedTick(m);
+        else if (m.engine == "flashseed") { flashseedTick(m); if (!modActive("challengelab")) challengelabRunOnly(); }   // (its Daily Run is a Challenge Lab run)
         else if (m.engine == "bumba") bumbaTick(m);
+        else if (m.engine == "basementory") basementoryTick(m);
+        else if (m.engine == "laq") {   // LAQ (audio.cpp, laq.inc): its folder, made if missing
+            static bool once = false;
+            if (!once) { once = true; platformMkdir(g_modsDir + "LAQ"); laqStart(g_modsDir + "LAQ" + (g_modsDir.find('\\') != std::string::npos ? "\\" : "/"), g_modsSaveDir, g_game ? g_game->tag : "wotl"); }
+            laqTick();
+        }
     }
 }
 // ---- wrapping the game's functions (mod_hook.h)

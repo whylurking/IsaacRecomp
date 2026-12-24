@@ -1641,7 +1641,7 @@ void renderPauseButton(double x0, double y0, double x1, double y1) {
 // Composed on the CPU only when something changes and painted with one quad.
 static GLuint g_chTex = 0; static int g_chTW = 0, g_chTH = 0; static std::string g_chKey;
 void renderChooser(int winW, int winH, const std::string& title, const std::vector<std::string>& items, int sel,
-                   const std::string& hint, std::vector<std::array<int, 4>>* rects) {
+                   const std::string& hint, std::vector<std::array<int, 4>>* rects, int gapBefore) {
     g_winW = winW; g_winH = winH;
     g_targets.clear(); g_targets.push_back({0, winW, winH});
     bindTarget(g_targets.back());
@@ -1655,11 +1655,11 @@ void renderChooser(int winW, int winH, const std::string& title, const std::vect
     size_t maxLen = 0; for (auto& it : items) maxLen = std::max(maxLen, it.size());
     for (size_t i = 0; i < items.size(); i++) {
         int w = (int)maxLen * 6 * px + 12 * px;
-        int x0 = (winW - w) / 2, y0 = listY + (int)i * rowH;
+        int x0 = (winW - w) / 2, y0 = listY + (int)i * rowH + (gapBefore >= 0 && (int)i >= gapBefore ? rowH * 2 / 3 : 0);
         rc.push_back({x0, y0, x0 + w, y0 + rowH - 2 * px});
     }
     if (rects) *rects = rc;
-    char kb[64]; snprintf(kb, sizeof kb, "%dx%d|%d|", winW, winH, sel);
+    char kb[64]; snprintf(kb, sizeof kb, "%dx%d|%d|%d|", winW, winH, sel, gapBefore);
     std::string key = kb + title + "|" + hint; for (auto& it : items) key += "|" + it;
     if (key != g_chKey || !g_chTex) {
         g_chKey = key;
@@ -1698,6 +1698,30 @@ void renderChooser(int winW, int winH, const std::string& title, const std::vect
     if (g_chTex != g_batchTex) { flush(); setSmooth(g_chTex, false); g_batchTex = g_chTex; }
     Mat id;
     quad(g_chTex, id, 0, 0, winW, winH, CX(), 0, 0, (float)winW / g_chTW, (float)winH / g_chTH);
+    flush();
+    g_batchTex = 0;
+}
+
+static GLuint g_sfTex = 0; static int g_sfTW = 0, g_sfTH = 0;
+void renderSurface(int winW, int winH, const uint32_t* px, int w, int h, const std::vector<std::array<int, 4>>& rects) {
+    bool changed = false;
+    g_winW = winW; g_winH = winH;
+    g_targets.clear(); g_targets.push_back({0, winW, winH});
+    bindTarget(g_targets.back());
+    glrec([] { glDisable(GL_SCISSOR_TEST); glDisable(GL_STENCIL_TEST); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+               glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glUniform1i(u_tex, 0); glUniform1f(u_alphaTest, 0.0f); glActiveTexture(GL_TEXTURE0); });
+    if (w > g_sfTW || h > g_sfTH || !g_sfTex) {
+        if (g_sfTex) glDeleteTextures(1, &g_sfTex);
+        g_sfTW = std::max(w, g_sfTW); g_sfTH = std::max(h, g_sfTH);
+        g_sfTex = newTexture(g_sfTW, g_sfTH); changed = true;
+    }
+    static int lastW = 0, lastH = 0;
+    if (w != lastW || h != lastH) { changed = true; lastW = w; lastH = h; }
+    if (changed) texUpload(g_sfTex, 0, 0, w, h, px, w);
+    else for (auto& r : rects) if (r[2] > 0 && r[3] > 0) texUpload(g_sfTex, r[0], r[1], r[2], r[3], px + (size_t)r[1] * w + r[0], w);
+    if (g_sfTex != g_batchTex) { flush(); setSmooth(g_sfTex, w != winW || h != winH); g_batchTex = g_sfTex; }
+    Mat id;
+    quad(g_sfTex, id, 0, 0, winW, winH, CX(), 0, 0, (float)w / g_sfTW, (float)h / g_sfTH);
     flush();
     g_batchTex = 0;
 }
