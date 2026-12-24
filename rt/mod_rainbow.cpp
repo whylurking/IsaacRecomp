@@ -8,8 +8,20 @@
 //   tritanopia (blue / yellow): into red and green.
 // So reds and greens that looked the same come apart (hearts, pills, enemies' tints...). Option strength (0-100)
 // mixes it with the original colours. Only the picture changes: the game itself is untouched.
+//
+// For photosensitive players (options, off at first):
+//   - dim_flashes (0-100 %): the games flash by colour transforms - an enemy hit turns bright red for two images,
+//     Mom's death pulses the screen red, explosions and some attacks have white frames, My Little Unicorn and The
+//     Gamekid strobe the player in colours. What a colour transform can add (its offsets above 40, of 255) and multiply
+//     (above x1.1) is cut by that much, on everything drawn (snapshot.cpp), so those flashes become soft tints;
+//   - steady_blink: after being hurt the player blinks (fully shown, then fully hidden, several times a second): he
+//     is shown half see-through and steady instead, for as long as the blinking lasts.
+//   (The games have no camera shake: explosions and bosses never move the screen.)
 #include "mods.h"
 #include "core.h"
+#include "display.h"
+#include "snapshot.h"
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -18,6 +30,14 @@
 
 namespace fl {
 std::atomic<bool> g_colorMatOn{false}; float g_colorMat[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // (read by render.cpp)
+float g_flashDim = 0;   // (snapshot.cpp: dimFlash) 0 off .. 1 the most
+CX dimFlash(const CX& c) {
+    const float k = 1 - g_flashDim, ka = 40, km = 1.1f;
+    CX o = c;
+    for (float* v : {&o.ra, &o.ga, &o.ba}) if (*v > ka) *v = ka + (*v - ka) * k;
+    for (float* v : {&o.rm, &o.gm, &o.bm}) if (*v > km) *v = km + (*v - km) * k;
+    return o;
+}
 
 namespace {
 void mul(const float* a, const float* b, float* out) {   // 3x3, row-major
@@ -42,12 +62,33 @@ bool matrixFor(const std::string& mode, float strength, float* m) {
 }
 }  // namespace
 
+namespace {
+bool optOn(const std::string& v) { return v == "1" || v == "yes" || v == "on" || v == "true"; }
+// steady_blink: the player's blink after a hit (playcol: _alpha 0 / 100, turn by turn) shown as a steady half
+int s_lastHidden = -1000, s_lastShown = -1000;
+void steadyBlink() {
+    Value a = getMemK(Value((Object*)vm.root), intern("a"));
+    Value p = a.isObj() ? getMemK(a, intern("player")) : VUNDEF;
+    if (!p.isObj() || !p.o->isDisplay()) { s_lastHidden = s_lastShown = -1000; return; }
+    DisplayObject* d = (DisplayObject*)p.o;
+    int now = (int)g_player.tick;
+    bool hidden = d->cx.am <= 0.01f && d->cx.aa <= 0.5f;
+    if (hidden) s_lastHidden = now; else s_lastShown = now;
+    if (now - s_lastHidden > 8 || now - s_lastShown > 8 || !d->visible) return;   // (not blinking: hidden or shown for a while)
+    SnapOv& o = g_snapOv[d];
+    o.hasCx = true; o.cx = CX();
+    if (hidden) o.cx.aa = 128; else o.cx.am = 0.5f;   // (half see-through either way)
+}
+}  // namespace
 void rainbowTick(const ModInfo& mod) {
     static std::string key;
     std::string mode = mod.opt("type", "deuteranopia"), str = mod.opt("strength", "100");
+    g_flashDim = (float)std::max(0.0, std::min(100.0, atof(mod.opt("dim_flashes", "0").c_str()))) / 100.f;
+    if (optOn(mod.opt("steady_blink", "0"))) steadyBlink();
     if (mode + "|" + str == key) return;
     key = mode + "|" + str;
     float k = (float)std::max(0.0, std::min(100.0, atof(str.c_str()))) / 100.f, m[9];
+    if (mode == "none" || mode == "off") { g_colorMatOn = false; logf("rainbowvision: no colour change\n"); return; }
     if (!matrixFor(mode, k, m)) { g_colorMatOn = false; logf("rainbowvision: unknown type \"%s\"\n", mode.c_str()); return; }
     memcpy(g_colorMat, m, sizeof m);
     g_colorMatOn.store(true, std::memory_order_release);

@@ -249,12 +249,14 @@ bool saveRun(const Value& a) {
     char b[64]; snprintf(b, sizeof b, "spawn %.0f %.0f\n", sx, sy); head += b;
     if (modActive("basetime")) head += "basetime " + basetimeSuspend() + "\n";
     if (!seedCurrent().empty()) head += "seed " + seedCurrent() + "\n";   // (Flash Seed: the run's seed)
+    if (modActive("basementory")) { std::string b = basementorySuspend(); if (!b.empty()) head += "basementory " + b + "\n"; }   // (its record of the run)
     head += "vars " + std::to_string(n) + " " + std::to_string(w.out.size()) + "\n";
     FILE* f = platformFopen(savePath(), "wb");
     if (!f) { logf("continuum: can't write %s\n", savePath().c_str()); return false; }
     bool ok = fwrite(head.data(), 1, head.size(), f) == head.size() && fwrite(w.out.data(), 1, w.out.size(), f) == w.out.size();
     ok = fclose(f) == 0 && ok;
     if (!ok) { platformRemove(savePath()); logf("continuum: can't write %s\n", savePath().c_str()); return false; }
+    dailySuspend();   // (Flash Seed's Daily Run: its streak goes on)
     std::string sk; for (auto& s : skipped) sk += " " + s;
     logf("continuum: run saved (floor %g, room %g, %d variables, %zu bytes; spawn %.0f,%.0f)%s%s\n", num(V(R, "chaps")), num(V(R, "lev")), n, w.out.size(), sx, sy,
          sk.empty() ? "" : "; not saved:", sk.c_str());
@@ -270,7 +272,7 @@ void toMenu(const Value& a) {
 }
 
 // ============================================================ the run coming back
-struct Saved { bool ok = false, gone = false, bumba = false; double sx = 320, sy = 280; std::string basetime, seed, vars; int nvars = 0; };
+struct Saved { bool ok = false, gone = false, bumba = false; double sx = 320, sy = 280; std::string basetime, seed, basementory, vars; int nvars = 0; };
 Saved readSave() {
     Saved s;
     FILE* f = platformFopen(savePath(), "rb");
@@ -288,6 +290,7 @@ Saved readSave() {
         else if (line.compare(0, 6, "spawn ") == 0) sscanf(line.c_str() + 6, "%lf %lf", &s.sx, &s.sy);
         else if (line.compare(0, 9, "basetime ") == 0) s.basetime = line.substr(9);
         else if (line.compare(0, 5, "seed ") == 0) s.seed = line.substr(5);
+        else if (line.compare(0, 12, "basementory ") == 0) s.basementory = line.substr(12);
         else if (line.compare(0, 5, "vars ") == 0) {
             size_t len = 0; sscanf(line.c_str() + 5, "%d %zu", &s.nvars, &len);
             if (p + len > all.size()) return s;
@@ -298,6 +301,9 @@ Saved readSave() {
     return s;
 }
 bool hasSave() { FILE* f = platformFopen(savePath(), "rb"); if (!f) return false; fclose(f); return true; }
+}  // namespace
+bool continuumHasSave() { return hasSave(); }   // (Flash Seed's Daily Run: a run left to be resumed)
+namespace {
 
 uint32_t s_resumes = 0;   // runs resumed so far (Challenge Lab: the run's restart that follows is not a new start)
 int s_resume = 0;
@@ -390,7 +396,14 @@ bool onRelease(ButtonObj* b) {   // (display.cpp: a click on a button, before it
 }  // namespace
 
 uint32_t continuumResumes() { return s_resumes; }
+// (The Gone, Bumba) a saved run is coming back: its start isn't a new run's (their start must not be given again)
+bool continuumResuming() { return modActive("continuum") && s_resume != 0; }
 void continuumDebug(const std::string& cmd) {
+    if (cmd == "save") {   // (tests) "No" on the pause screen: the run saved, to the main menu
+        Value a = V(root(), "a");
+        if (a.isObj() && saveRun(a)) toMenu(a);
+        return;
+    }
     if (cmd == "keys") {   // _root's variables: what would be saved
         for (auto& p : vm.root->props.v) {
             const char* what = "";
@@ -450,6 +463,7 @@ void continuumTick(const ModInfo&) {
     if (s_resume == 2 && play) {
         s_resume = 0;
         if (modActive("basetime") && !s_saved.basetime.empty()) basetimeResume(s_saved.basetime);
+        if (modActive("basementory")) basementoryResume(s_saved.basementory);
     }
     if (frame == 5 && s_resume == 2) s_resume = 0;
 }

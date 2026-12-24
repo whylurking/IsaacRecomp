@@ -1,5 +1,5 @@
 // Mods: files in the "mods" folder next to the program (mods/*.mod), turned on or off with `mods =` in isaac.ini
-// (a comma-separated list of mod ids; tools/mod_manager.html edits it). A .mod file is a small text file:
+// (a comma-separated list of mod ids; tools/atlas.html#mods edits it). A .mod file is a small text file:
 //   id = staton            (required: what `mods =` refers to; letters, digits, _ and -)
 //   name = StatOn          description = ...   version = 1.0   author = ...
 //   engine = staton        (the code that runs it, built into the program; defaults to the id)
@@ -21,6 +21,7 @@ struct ModInfo {
     std::vector<std::string> optKeys;                 // the options in the file's order
     std::map<std::string, std::string> optNotes;      // the comment just above each option (its explanation)
     bool enabled = false, known = false;   // known: the program has the engine it asks for
+    bool forced = false;                   // on for now though off in mods.txt (a Challenge Lab run with that mod's character or items)
     std::string opt(const std::string& k, const std::string& def = "") const { auto it = options.find(k); return it == options.end() ? def : it->second; }
 };
 // scans `dir` (ending in a separator) for .mod files and turns on those listed in `enabledList` (logged in log.txt);
@@ -28,7 +29,9 @@ struct ModInfo {
 void modsInit(const std::string& dir, const std::string& enabledList);
 const std::vector<ModInfo>& modsAll();
 ModInfo* modFind(const std::string& idOrName);   // (GenesisConsole: a mod turned on or off, its options changed, for the session)
-const ModInfo* modActive(const char* engine);   // the enabled mod run by that engine, or null
+const ModInfo* modActive(const char* engine);   // the enabled (or forced) mod run by that engine, or null
+// (Challenge Lab) a mod's engine on for a run, as if it were on in mods.txt; off again with false. No effect on a mod already on
+void modForce(const char* engine, bool on);
 // logic thread, every tick after the frame's scripts (and the recomp's own patches), before the snapshot
 void modsTick();
 
@@ -36,6 +39,7 @@ void modsTick();
 void statonTick(const ModInfo& m);
 void genesisTick(const ModInfo& m);
 void genesisInit(const ModInfo& m);   // (startup, when the mod is on)
+void genesisOff();                     // (mods read again, before a game starts)
 void wideTick(const ModInfo& m);
 void pilllogTick(const ModInfo& m);
 void itemnomiconTick(const ModInfo& m);
@@ -46,8 +50,13 @@ void rainbowTick(const ModInfo& m);
 void goodsaacTick(const ModInfo& m);
 void continuumTick(const ModInfo& m);
 void challengelabTick(const ModInfo& m);
+void challengelabRunOnly();   // its runs only (Flash Seed's Daily Run, with Challenge Lab off)
 void marksmanTick(const ModInfo& m);
 void flashseedTick(const ModInfo& m);
+void basementoryTick(const ModInfo& m);
+void basementoryDebug(const std::string& cmd);   // tests (script "eval basementory ..."): state, json, end
+std::string basementorySuspend();   // (Continuum) the run going on, to be resumed ("" none)
+void basementoryResume(const std::string& s);
 void flashseedDebug(const std::string& cmd);   // tests (script "eval seed ..."): state, set <seed>, random, open, type <text>, key <n>, prompt <n>
 // ---- Flash Seed (mod_flashseed.cpp). The main thread says how to choose a seed and passes the input on.
 enum SeedPrompt { SEED_PROMPT_KEY, SEED_PROMPT_TAP, SEED_PROMPT_XBOX, SEED_PROMPT_PS, SEED_PROMPT_NINTENDO };
@@ -63,6 +72,11 @@ void seedNav(int nav);               // main thread: the menus' NAV_* (direction
 std::string seedCurrent();           // the run's seed ("" none)
 bool seedRunApart();                 // a run with a chosen seed: nothing it does is kept (no marks, records, unlocks)
 void seedResume(const std::string& seed);   // (Continuum) a saved run is back: its seed ("" none)
+// ---- Flash Seed's Daily Run (mod_daily.inc)
+bool dailyNoteShown();               // its note is on the character select (its key / button starts the day's run)
+void dailyStart();                   // main thread: start the day's run
+void dailySuspend();                 // (Continuum) the run is left to be resumed: a Daily Run's streak goes on
+std::string dailyInfo();             // (Basementory) the Daily Run going on: "date|theme" ("" none)
 void marksmanDebug(const std::string& cmd);   // tests (script "eval marks ..."): tree [depth], state, add <char> <ending> <1|2>
 void challengelabDebug(const std::string& cmd);   // tests (script "eval clab ..."): state, lab, std, start <n>
 void continuumDebug(const std::string& cmd);   // tests (script "eval continuum ..."): keys, state
@@ -85,7 +99,9 @@ bool goodsaacMapRect(RectF& r);       // (logic thread) Good Saac's Teleport to 
 // the character's stats as StatOn shows them (logic thread): speed, tears, damage, range, shot speed, luck (NAN: the
 // game has none). Damage runs the game's dmgdo() without side effects, so call it at most every few ticks.
 void currentStats(double out[6], bool withDamage = true);
-extern std::string g_modsSaveDir;   // the save folder (set by main): files a mod keeps (GenesisConsole's history)
+extern std::string g_modsSaveDir;
+void laqStart(const std::string& dir, const std::string& saveDir, const std::string& gameTag);   // (audio.cpp, laq.inc)
+void laqTick();   // the save folder (set by main): files a mod keeps (GenesisConsole's history)
 
 // ---- GenesisConsole (mod_genesis.cpp). The main thread handles input; the console itself runs on the logic thread.
 enum ConKey { CK_ENTER, CK_BACKSPACE, CK_DELETE, CK_LEFT, CK_RIGHT, CK_UP, CK_DOWN, CK_HOME, CK_END, CK_TAB, CK_PGUP, CK_PGDN,

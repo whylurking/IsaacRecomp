@@ -169,7 +169,28 @@ static void classify(Str* s) {
     }
 }
 
+// The mods ask for the same few hundred names every tick, by text: a small direct-mapped table in front of the map (the
+// last pinned string seen in each slot, checked by content: pinned ones are never freed), without hashing the whole text.
+static constexpr size_t kInternHot = 2048;
+static Str* g_internHot[kInternHot];
+static inline size_t internSlot(std::string_view sv) {
+    const size_t n = sv.size(); const char* p = sv.data();
+    uint64_t a = 0, b = 0;
+    if (n >= 8) { memcpy(&a, p, 8); memcpy(&b, p + n - 8, 8); }
+    else if (n >= 4) { uint32_t x, y; memcpy(&x, p, 4); memcpy(&y, p + n - 4, 4); a = x; b = y; }
+    else if (n) { a = (unsigned char)p[0] | (uint64_t)(unsigned char)p[n >> 1] << 8 | (uint64_t)(unsigned char)p[n - 1] << 16; }
+    uint64_t h = (a ^ (b * 0x9E3779B97F4A7C15ull) ^ n) * 0xD6E8FEB86659FD93ull;
+    return (size_t)(h >> 53);   // (the top 11 bits)
+}
+static Str* internFind(std::string_view sv);
 Str* intern(std::string_view sv) {
+    Str*& hot = g_internHot[internSlot(sv)];
+    if (hot && hot->s.size() == sv.size() && memcmp(hot->s.data(), sv.data(), sv.size()) == 0) return hot;
+    Str* s = internFind(sv);
+    if (s->pinned) hot = s;
+    return s;
+}
+static Str* internFind(std::string_view sv) {
     if (!g_intern) g_intern = new std::unordered_map<std::string_view, Str*, SVHash>(1 << 14);
     auto it = g_intern->find(sv);
     if (it != g_intern->end()) { Str* f = it->second; if (f->weakAtom) { f->weakAtom = 0; f->pinned = 1; } return f; }
@@ -559,7 +580,8 @@ Value randomNumber(const Value& maxv) {
     double d = toNum(maxv);
     int32_t m = std::isfinite(d) ? (int32_t)d : 0;
     if (m <= 0) return Value(0.0);
-    if (getenv("ISAAC_RNGTRACE")) { char w[32]; snprintf(w, sizeof w, "random(%d)", m); rngTrace(w); }
+    static const bool trace = getenv("ISAAC_RNGTRACE") != nullptr;   // (asked once: this runs all the time)
+    if (trace) { char w[32]; snprintf(w, sizeof w, "random(%d)", m); rngTrace(w); }
     return Value((double)(avmRandom() % m));
 }
 Value getTime() { return Value(std::floor(g_player.timeMs)); }

@@ -5,6 +5,7 @@
 #include <cstring>
 
 namespace fl {
+extern float g_flashDim; CX dimFlash(const CX& c);   // (mod_rainbow.cpp: RainbowVision's dim_flashes)
 
 static std::vector<uint32_t> g_freed;
 static std::unordered_set<BitmapData*> g_sent;   // BitmapData whose texture the renderer holds
@@ -53,7 +54,7 @@ static void addNode(Snapshot& s, DisplayObject* d, int32_t parent) {
         SnapNode& n = s.nodes.back();
         n.uid = d->uid; n.parent = parent; n.objKind = (uint8_t)d->kind;
         n.visible = d->visible; n.clipDepth = d->clipDepth; n.depth = d->depth;
-        n.m = d->m; n.cx = d->cx; n.ratio = d->ratio;
+        n.m = d->m; n.cx = g_flashDim > 0 ? dimFlash(d->cx) : d->cx; n.ratio = d->ratio;   // (RainbowVision's dim_flashes)
         if (!g_snapOv.empty()) { auto it = g_snapOv.find(d); if (it != g_snapOv.end()) { if (it->second.hide) n.visible = false; if (it->second.hasM) n.m = it->second.m; if (it->second.hasCx) n.cx = it->second.cx * n.cx; if (it->second.alpha >= 0) { n.cx.am *= it->second.alpha; n.cx.aa *= it->second.alpha; } } }
         for (auto& f : d->filters) if (f.type == 1 && (f.blurX > 0.5f || f.blurY > 0.5f)) { n.blur = true; n.blurX = f.blurX; n.blurY = f.blurY; n.blurPasses = f.passes; }
         switch (d->kind) {

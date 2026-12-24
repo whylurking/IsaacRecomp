@@ -517,6 +517,40 @@ static ThreadPool* myPool() {
     return tl_pool;
 }
 int rasterThreads() { return myPool()->nthreads; }
+// the Atlas (opened from the game list, before any game runs): its own pool, on the cores the game's threads will
+// use later (Switch: 1 and 2; the main thread is on 0). Idle (waiting) once a game starts.
+static ThreadPool* atlasPool() {
+    static ThreadPool* p = nullptr;
+    if (p) return p;
+    p = new ThreadPool();
+    { ThreadPool* q = p; platformOnStop([q] { std::lock_guard<std::mutex> lk(q->mu); q->cv.notify_all(); }); }
+    int want;
+#if defined(__SWITCH__)
+    want = 2;
+#else
+    want = std::max(0, std::min(platformRasterServiceWorkers(), 3));
+#endif
+    if (const char* e = getenv("ISAAC_THREADS")) want = std::max(0, std::min(7, atoi(e)));
+    int got = 0;
+    for (int i = 0; i < want; i++) {
+        auto* ws = new WorkerStart{p, kIsSwitch ? 1 + i : -1, 0x2C};
+        bool ok = platformStartThread([](void* a) {
+            WorkerStart w = *(WorkerStart*)a; delete (WorkerStart*)a;
+            platformSetThread(w.core, w.prio); w.p->worker();
+        }, ws, ws->core, "atlas");
+        if (!ok) { delete ws; break; }
+        got++;
+    }
+    p->nthreads = got;
+    return p;
+}
+int atlasThreads() { return atlasPool()->nthreads; }
+void atlasParallelFor(int n, const std::function<void(int)>& f) {
+    if (n <= 0) return;
+    ThreadPool* p = atlasPool();
+    if (n == 1 || p->nthreads == 0) { for (int i = 0; i < n; i++) f(i); return; }
+    p->run(n, f);
+}
 void parallelFor(int n, const std::function<void(int)>& f) {
     if (n <= 0) return;
     ThreadPool* p = myPool();

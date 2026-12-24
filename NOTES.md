@@ -1805,3 +1805,233 @@ that machine) or built for Windows / Switch / Android / PSP: those builds and a 
 - Discord: the handshake waits for Discord's READY (5 s) before any activity, and Discord's answers are read as frames:
   a close (op 2) or an ERROR event goes to the log with its message and code. The log, on stderr: found or not, READY and the signed-in
   user, what is shown, refusals, a lost connection. The time shown is the session's (since the game opened), menus too.
+
+## v1.8.1: #54 fixed, rebindable fullscreen, LAQ, Windows log and audio fallback
+- #54 (Android: shooting stuck after a floor transition / boss intro). Reproduced in the real loop with touch
+  injection (ISAAC_TOUCH_INJECT, xvfb: `set _root.cuts 1` + `genesis next` plays the floor transition; a finger down
+  on the right during it, held into play, through a door, released): Isaac kept shooting towards where the finger
+  had landed, in every room. The finger is the menu's mouse while there is no play; its press reached the previous
+  room's mouse listener (each room makes one and removes the others with Mouse.removeListener()), whose room is
+  gone: `md` (mouse shooting) was set in _global; the release came when the new room's listener alone was there and
+  cleared that room's own md. patches.cpp: with no mouse button down, a true `md` on _root or _global is cleared
+  every tick. Checked: normal tears follow the stick again, Brimstone fires on release.
+- Fullscreen as a bindable action (A_FULLSCREEN, controls.h): keyboard F11 by default, controller none; it can be
+  emptied (Backspace while capturing; a controller's same button again). bind_keyboard / bind_controller lines
+  written with 12 actions still load (F11 / none added). Alt+Enter stays fixed. A bound key toggles anywhere except
+  while the console, Flash Seed's note or the rebinding capture takes the keys; a bound button / trigger anywhere.
+  With custom keys the game's own F (key 70) no longer reaches the game. The Options page's note "(press F anytime
+  to change to full)" is taken out of shape optNote (fill 2) into a shape of its own at load (patchOptionsNote);
+  tweakOptions shows it, or our two lines in handText naming the first bound key; both removed on other pages.
+  Not on Switch / Android (no window).
+- Windows: stderr goes to log.txt next to the program (ISAAC_NOLOGFILE=1: not). Audio: when the first back end
+  opens no output, SDL's others are tried in turn (dummy and disk skipped), unless isaac.ini audio_driver chose one.
+- LAQ (rt/laq.inc in audio.cpp, rt/laq_decoders.cpp: dr_flac, dr_wav, stb_vorbis; MP3 with dr_mp3). Music pieces:
+  exports m<n>-<k>.mp3, m-b*.mp3, credits*, isaactitleloop.mp3 (mono 44.1 kHz in all three games). Analysis on a
+  low-priority thread: onset envelopes (10 ms; log energy rise of the first difference), FFT cross-correlation per
+  file, then 0.75 s of each piece against the file around the best places (FFT, normalized by the window's
+  running energy, +/- 14 ms): r >= 0.7 taken, the earliest place within 0.03 of the best (a loop's first play).
+  Gain: the piece's power over the file's there. Cache saves/laq_<game>.txt (key: file names and sizes); report
+  mods/LAQ/found_<game>.txt. Playback: soundStart takes a ready decoded clip (PcmClip, stereo int16 at the file's
+  rate; the SWF's skip scaled to it); otherwise the MP3 plays and laqTick moves the channel over at the frame being
+  heard when the worker has decoded it (the rest of the song's pieces are decoded ahead). Budget 320 MB (Switch 96).
+  The worker's mutex / condition variable are never destroyed (glibc's destroy waits for waiters: the exit hung).
+  Tested with files made from the games' own MP3s (FLAC 48 kHz x1.4, WAV, Ogg x0.8, an unrelated tone): the five
+  pieces in them found exactly (r 1.0, gains 1.01 / 1.41 / 1.25 as made), the tone not; 3 s for four files; the
+  mix identical to the MP3's at the switch-over.
+
+## v1.9.0: Daily Run, Basementory, photosensitive options, controller icons
+- Daily Run (Flash Seed option `daily`; rt/mod_daily.inc, included by mod_flashseed.cpp). The day is the local
+  calendar date (yyyymmdd; tests: ISAAC_DAILY_DATE). Everything comes from it through one splitmix64 stream drawn in
+  the same order in every game (what a game lacks is swapped afterwards, never skipped, so the rest stays the same):
+  the character (of nine: a mod character with its mod off, or Eve / Samson in the original game, becomes one of the
+  game's), the goal (Mom 15, Mom's Heart 40, Isaac 20, Satan 15, The Chest 10 %; hard themes and The Gone up to Mom's
+  Heart / Isaac, the original game up to Mom's Heart), one of 17 themes (those a game lacks fall back to one of the
+  first seven), a twist (trinket, item, active, pickups or nothing) and the character's own starting items (a
+  Challenge Lab run has none). Items are picked from curated lists (passives worth starting with, actives, shooting
+  familiars for Curse of the Blind, trinkets): an id the game doesn't have is replaced by the list's next one. The
+  floors' seed: 8 characters from the date's hash. The plan is a Challenge Lab challenge (toKV's text) started with
+  clabStartDaily: slot -2, so markDone calls dailyWon instead of marking the list. Challenge Lab's run engine
+  (clabTick(false): no menu page) runs with Flash Seed on even when Challenge Lab is off. Its run apart also turns every
+  unlock on for the run: the item pools are the same for everyone. Flash Seed gives such a run the day's seed (not a
+  chosen one: Continuum can save it). Same date, same game: the same floors (levz / levit dumps identical over runs).
+- Its record, saves/daily_<game>.txt: wins, max_streak, streak, last_won, active (the date of a day's run going on),
+  suspended. A win (the challenge's ending, once a day) adds to wins and streak. The run ends (main menu, R held /
+  Retry, the run variable gone) without a win: streak 0 - unless Continuum just saved it (dailySuspend, from saveRun:
+  suspended = 1); when it comes back, active again. On start-up an active run that isn't suspended with Continuum's
+  save there was left (the game closed): streak 0. Runs of a day already won are practice (no change). Checked with
+  the user's example: W W - W (left) W -> wins 4, max streak 3.
+- The notes: "Y TO DAILY RUN" is drawn in Flash Seed's character select note clip (left of the sheet's pin; its own
+  hit rectangle; the key Y, the pad's top face button - SDL's Y, X for Nintendo's labels -, Switch's X, a tap). The
+  seed note's controller button on Nintendo is now Y only (X is the Daily Run's). The Stats sheet (board pos 1) rests
+  at -1098.8, -168.55: the note's clip is a child of the board whose matrix is the inverse of the board's world
+  matrix at that rest, so it slides in with the sheet. The Select! paper is copied for both (three games checked).
+- Basementory (rt/mod_basementory.cpp). A run starts as BaseTime's (playing, not newstartt, not the menu) and ends at
+  the menu, a new run or R held; Continuum's resume isn't a new run (continuumResumes). Sampled while in a room:
+  game ticks while playing, chaps / altchap (the tool names floors with the game's levn / levn2 lists), _root.ups (ids
+  held), trixer, coins, the seed, death (player.dones with its clip on frame 6, as BaseTime). An ending frame (9-40)
+  sets the furthest ending. Result: win if an ending was reached, else death if dead at the end, else quit. Runs under
+  a second are not kept. The file is JSON Lines with a header {"basementory":1,"max":N} (default 100, up to 5000);
+  written whole each time (newest N). Continuum: "basementory <tab-separated fields>" in its save's head, resumed with
+  the run (flag "continued"). tools/basementory.html (since then the Atlas, #runs) reads it, filters, and downloads a new file (another max, or
+  emptied). Item names: Itemnomicon's list plus The Gone's / Bumba's 230-235.
+- RainbowVision: g_flashDim (0-1) applied in snapshot.cpp to every node's colour transform (dimFlash): offsets above
+  40 and multipliers above 1.1 cut by that much. The games' flashes are colour transforms: hurtcol (enemies: red
+  offset 200-300 for two images), Mom's death (colorit(_root) red 150), the Pony / Unicorn / Gamekid colorit strobes,
+  sprite frames with large offsets. steady_blink: playcol blinks the hurt player with _alpha 0 / 100 (3 images each);
+  while both were seen within 8 ticks the player gets a snapshot colour transform giving a steady 50 %. type = none:
+  no colour matrix. No screen shake to reduce: checked that _root, _root.a and the room's pixels don't move on a bomb
+  explosion, and the game's code has no camera shake.
+- Rebind Controls: pad values are tokens ('\x01' + input + 32; LT / RT as 15 / 16) that menuui.cpp draws as icons in
+  code: face buttons (Xbox's coloured letters, PlayStation's shapes, Nintendo's letters by position), plates for
+  shoulders / triggers / middle buttons with their names, the d-pad with the direction lit, the sticks. The hint
+  line's confirm / back buttons too. UiModel.padStyle (0 Xbox, 1 PlayStation, 2 Nintendo, from the controller type).
+- Challenge Lab: character "bumba" (8; his mod gives his start: Mom's Contact always in such a run).
+- Same items for everyone: itz (the item pools' check) skips an item never found (_root.colss, the save's collection)
+  one time in five, with a draw of the generator - so the items, and everything drawn after them in a room, depended
+  on each player's collection (shown with giveit() x6 at a daily's start: 113 186 56 149... against 113 124 160 149
+  with items 1-120 found). A run apart now has its own colss (true for what it holds when it starts), the save's put
+  back by endApart: identical with any collection.
+- The day's first run alone counts (record last_played): a later run that day, or Retry after dying, is practice; the
+  first run brought back by Continuum (suspended, active = its date) is still it. The note: green (0xff7da879) until
+  the day is played, then grey with a countdown note (each character its own cached shape: a new text every second
+  would pile up shapes). promptLine places each piece of the line along the slant by its middle (the Daily Run's
+  text sat ~9 px higher than the seed note's). Stats note: Daily Wins, Actual Streak (record streak), Max Streak.
+- (fix) The run's own collection started from _root.ups, but as a run starts from the menu ups still holds the run
+  before's items: after a long run, the next Daily Run's pools differed (first treasure room: 103 on a fresh launch,
+  49 after a run to The Chest with many items). It now starts empty, and Flash Seed empties it again in newstats on
+  the Daily Run's Retry / R held. Checked: fresh launch, after a seven-floor run ended with the game's exit (levz,
+  moveon, door, menu), after Retry, and with any save collection: the same floor (levz) and the same treasure item, in
+  the three games. (Test commands: seed tomenu, seed items, seed dailynow.)
+- (fix, after 1.9.0) A Bumba run of Challenge Lab (or the Daily Run) saved with Continuum got Bumba's start again when
+  it came back: his tick saw the run begin (play, his Challenge Lab character) before Continuum's bumbaResume, so two
+  more heart containers went (one red heart fewer each time), the coins back to 5, Mom's Contact again. The Gone's and
+  Bumba's run starts now wait while Continuum is bringing a run back (continuumResuming); goneResume / bumbaResume
+  set them. Test command: continuum save ("No" on the pause screen).
+- Atlas (tools/atlas.html, made by the owner): the five web tools in one self-contained page - a room in the game's
+  style whose objects open the sections (#mods, #challenges, #runs, #genesis, #saves; a Room Editor slot "Available
+  soon..."). A file dropped anywhere opens in its section (sniff(): a Flash .sol starts 00 BF, IsaacRecomp's save
+  "ISAACSO1", basementory.txt's header / run lines, "[challenge]" sections, mods.txt's "[id]" + "on ="). The old pages
+  are frozen in tools/old/ (never edited: their mod list stays as it was). tools/embed_mods.py fills only the Atlas's
+  <script id="builtin"> (by its tag). The .mod files, the game's texts (ini and mods.txt comments, Challenge Lab's empty
+  list), README / README_SWITCH and the pack script point to atlas.html#<section>; ChallengeLab and GenesisConsole
+  went to 1.2 so the installed copies get the new text (help = atlas.html#genesis: the Atlas links its own sections by
+  mod id).
+- Atlas, Mods: Presets (PRESETS in MODULES.mods: the owner's four mods.txt - The Void, Basement Recommendation, Extended
+  Description, Speed and Run - every mod's on / off and options). A select at the right of the Loadout bar; choosing one
+  rebuilds the list from the built-in mods, then the preset (a mod or option it doesn't name: as the mod comes; mods
+  only in an opened mods.txt: off). It asks first only when the settings match no preset. "changed" + a reset button
+  when edited; an opened mods.txt selects its preset or "Your mods.txt". The Atlas opens on The Void (later the game
+  will open it on the player's own mods.txt). Also: switches sized from CSS variables (the knob was off-centre with
+  border-box), options as label | control rows that stay inside the sheet, category tabs wrap on desktops.
+- Basementory 1.1: option max_runs (-1, the default: every run; N: the newest N, the oldest dropped). The file's header
+  "max" only repeats it (-1: no limit); the Atlas's #runs no longer rewrites it (it points to the option).
+- Atlas, Saves: the converter is an editor (MODULES.saves). One drop: IsaacConv.detect (ISAACSO1 / 00 BF), the game from
+  the IsaacRecomp file name, else from what it holds (lock length 200, "hard" or secrets 99+: Eternal; rox / icer, lock
+  length 100, secrets 65-98 or cols past 133: WotL; else the original), changeable on Overview. It edits the object
+  IsaacConv read and writes it with writeFlash / writeRecomp (now exported). What the save holds, from the games' code
+  (decompiled for this): lock / ulock / lockor = found / announced / "found secrets" (newest first, strings); secrets
+  1-64 original, 1-98 WotL, 1-113 Eternal, same numbers; turning one on sets all three (no pop-up), off removes it.
+  cols[id] the collection (1-132 / 1-198); boss[n] bosses beaten (n = the boss intro's frame, 1-24 / 1-42); lcomp[floor]
+  floor bosses beaten per floor (2 >= 25, 4 >= 20, 6 >= 15 unlock 22-24); mwin[0-6] the sins (enemy s 46-52; all
+  seven: 29). Counts: deads, wins (Mom's Heart / It Lives kills), icer (floor 9 bosses), rocks, rox (tinted rocks),
+  shits, bomb (bombs placed), pill (Blood Donation Machine / IV Bag), dde (Death cards), gams (arcades); each one's
+  secret is only checked when the game counts it. Settings: hard (Eternal), moff, soff, full, left (left-handed: move
+  with the arrows), frog (AZERTY ZQSD). Secret names: the cards themselves (sprite 1299 Eternal / 1251 WotL / 856 OG,
+  frame = number, drawn with "showsprite"); boss names: their intros' name sprite (6218 Eternal). Steam's names
+  (acnam) don't cover all. "Unlock everything" also sets wins >= 10 and icer >= 1 (every ending shown), as
+  GenesisConsole's unlock does. Checked: an "everything" Eternal save loads in the game (every character, the D6).
+- Saves' old folder (main.cpp moveOldSaves): up to 1.3.x the saves were in the user's profile (PC) or the data folder's
+  root (Switch, Android). Until now they were only copied into saves/ when it lacked them, and the old file stayed:
+  a save deleted later, or a new copy of the program (a fresh folder), got that old save back, with its progress, as
+  if new. Now the old file is renamed "<name>.moved" once moved (or when saves/ already has its own), and never read
+  again.
+- The Atlas inside the game (rt/atlas/; first part: the room and Mods). The game list (chooseGame) is always shown
+  in a window (not with --game / headless), with "Atlas" as its last item, a gap above it (renderChooser's
+  gapBefore). Choosing it runs atlas::atlasRun (its own loop) and comes back to the list; modsInit runs again after
+  it (the Atlas may have written mods.txt). modsInit now calls genesisOff() first (GenesisConsole's s_active,
+  g_saveLocked and write guard were only ever set once). Why native and not a web view: Switch has none; so the page
+  is ported: plutovg draws it on the CPU into one surface (premultiplied ARGB, renderSurface uploads and stretches it;
+  on Switch at most 720 lines, docked the GPU scales it), only when something changed or moves (ui.animating), at
+  most ~60 a second. The room's walls and floor are a cached backdrop (Gfx::backdrop): ~4 ms a frame at 1080p on PC.
+  Logical pixels: the page's CSS pixels, window height / 720 (at least 360 wide). Text: Kalam (the page asks for
+  Segoe Print / a hand font; Kalam is free, OFL) and DejaVu Sans Mono, subsets embedded (atlas_fonts.inc), DejaVu
+  also for arrows / ticks Kalam lacks; a line box is the page's (line-height 1.4, ascent + descent centred: Kalam's
+  is 1.59 em). Icons: the page's SVG strings, drawn by a small SVG reader (path, rect, circle, ellipse, g, text,
+  transforms) and cached per size. Data: node tools/atlas_gen.js runs atlas.html's constants (ITEMS, ICON, SECTIONS,
+  each module's lists, presets...) in a vm per module and writes them as JSON (atlas_data.inc, also each section's
+  help HTML, drawn by html.cpp); embed_mods.py runs it when node is there. UI: immediate mode (ui.cpp): pieces say
+  where they are each frame, hit tests and the controller's moves use the frame before; layers (page, drawer, list,
+  question) so only the top one answers; a focus outline (blood, 3 px, 5 px out) when a controller / the keyboard
+  moved it (the first direction only shows it), moved to the nearest piece that way; scroll areas follow it; touch
+  drags scroll with inertia. Text fields: Switch opens swkbd (Ui::plat.prompt), elsewhere SDL text input (Android's
+  keyboard). Mods in the game: the .mod files of the mods folder (parsed as embed_mods.py does) and mods.txt (as the
+  page's load(): sections of mods not in the folder are kept and written back as the game does); the preset select
+  shows "Your mods.txt" unless it matches one; leaving with changes not saved asks (Save / Don't save; B stays).
+  Tests: --atlas-test (see CLAUDE.md).
+- The Atlas inside the game, second part: every section (sec_challenges, sec_runs, sec_saves, sec_genesis), and
+  smoother. Drawing: Gfx records each drawing (Op: kind, parameters, its matrix, opacity baked in, its clip, a device
+  box) instead of painting; end() hashes them, compares with the frame before (as multisets: drawings in one frame
+  and not the other mark their boxes), marks 32 px tiles, joins them into rectangles (all of it when > 70%), clears
+  and repaints only those (each drawing clipped to them) in strips spread over atlasParallelFor's pool (its own
+  threads: Switch cores 1 and 2, idle once a game runs), and renderSurface uploads only those rectangles. The room
+  with its floating objects: ~20% of the screen a frame; still: nothing (no upload, no swap). Glyphs and pictures are
+  made while recording (painting only reads the caches); font faces are per thread (plutovg's keep caches). Full
+  frames: ~3-5 ms single-threaded at 720p on PC. Files in the game: Challenge Lab mods/customchallenges.txt (the
+  page's parse / serialize), Basementory saves/basementory.txt ("Clear history" writes the header only), saves: every
+  .sol in saves/ that is a save (detect), a list to choose from when more than one, "Save <file>" by the game chosen
+  (old copy to .bak; asks before replacing another game's), "Save for Flash" saves/so.sol. saveconv.cpp checked
+  byte-identical with IsaacConv (read + writeFlash + writeRecomp of five real saves). GenesisConsole: the practice
+  console's commands ported (same messages); its mods: the .mod files of the folder; Lookup's tap copies the command
+  (Switch: no clipboard, it runs it in the practice console instead). atlas_gen.js now also takes "ITEMS.push(...)"
+  (Bumba's items) and the wiki's written parts (genesis.how, tip, notes, settings cards); the sections' whole HTML is
+  no longer embedded. Text fields: Enter can keep a field open (Ui::stayId: the console's line), Tab / Up / Down /
+  Ctrl+U reach the field's owner (EK_TAB...). The save editor's tick cards: togB (bold title, "#n" in mono).
+- Atlas, #genesis: the practice console now uses the game's own command table (names, short forms, usage, help
+  texts), lookups (findNamed: number, exact, unique start, unique part), item names (_root.st1, embedded as GN: the
+  same in the three games, 1-132 / 1-198; the mods' items as their mods name them) and messages, word for word, on a
+  practice run (Isaac, floor 1; The Gone's and Bumba's mods on) so items / remove / stats / kill / hp answer as in
+  the game; a game selector (original / WotL / Eternal) for what each version lacks. Checked by typing the same
+  commands into the game (ISAAC_GENESIS_LOG) and the page: the same lines, apart from stats changed by items (not
+  simulated) and unlock's count of new things. Keep CMDS / PICK / ROOMS / FLOORS / EN / GN in step with
+  rt/mod_genesis.cpp. The wiki: keyboard (the key option, Ctrl+C, the wheel), controller (D-pad left / right, L / R),
+  floors (name + 2, next), limits (999, 12 containers).
+
+
+### v1.9.0: mod characters in the Atlas, controller feel, forced mods
+- A mod character's content shows only while his mod is on (character, items in the pools, his secret cards in
+  `_root.lockor` via `secretsInMenu`); his progress stays in `saves/thegone_<game>.txt` / `bumba_<game>.txt`.
+  Exception: Challenge Lab. `modForce(engine, on)` (mods.cpp) makes `modActive` and `modsTick` treat a mod as on
+  without touching mods.txt; `forceModsFor` (mod_challengelab.cpp) forces The Gone for character `thegone` or items
+  230-232 and Bumba for `bumba` or 233-235 (not in the original game), at `startRunOf` and every tick of the run, and
+  drops it after. `unlockedIn` counts a Challenge Lab run as unlocked for both sets.
+- The Atlas's save editor (page and game) shows both sets with the mods off: `MODULES.saves.MOD_UNL` (generated into
+  atlas_data.inc) lists keys, names, how each unlocks, their secret numbers (150-159) and items (230-235). The game
+  reads and writes the txt files in `unlSave`'s format next to the save (`.bak` kept); the page takes them dropped with
+  the save and downloads the changed ones with it.
+- Pad navigation (`Ui::moveFocus`): pieces wholly past the edge first (centre test only as a fallback); up / down go to
+  the nearest row (what starts within half the nearest piece's height, 12-40 px) then the closest across - from a
+  wider piece, any under it is as close, then the one toward its start; left / right take the same row first. The
+  Mods tiles' switches are not focusable (`switchW(..., focusable = false)`): A opens the tile's drawer.
+  `Ui::hideFocus` hides the outline for a frame: sections opening / closing, a question appearing, the Mods drawer.
+- Secrets page (menuui.cpp): left / right with a controller set the sheet's `ax` one step (`secretStep`) instead of
+  focusing the arrows; Wrath of the Lamb's own arrow keys move two.
+- Scrolling areas and the pad: a move first looks among the pieces of the area the chosen one is in (also those
+  scrolled out of sight), then elsewhere; pieces of another area out of its sight don't count (they were found by
+  their screen position, above a fixed header). `reveal` scrolls all the way up for an area's first piece and down for
+  its last, so a heading or a box above it shows too.
+- In the game, the save buttons say just "Save"; the toast says "file" saved in <folder> (`App::savedIn`).
+
+### v1.9.0: closing review (profiled with callgrind, three games, with and without mods)
+- `intern()` has a 2048-slot direct-mapped table in front of the map (`internSlot`, checked by content; only pinned
+  strings go in, which are never freed): the mods look the same names up by text every tick (24% of `modsTick`).
+  `modsTick` with every mod but GenesisConsole and LAQ: -16% instructions.
+- Testing variables read every tick or call (`ISAAC_RNGTRACE` in random(), `ISAAC_GOTOTRACE` in gotoFrame, The Gone's)
+  are asked once: `getenv` was ~2% of the logic. New ones in hot code: `static const ... = getenv(...)`.
+- Checked: same script and random input, old and new binary, same state dumps and same sound in the three games, with
+  and without mods (without Flash Seed, whose seed is random at each start).
+- Pad navigation: sideways from a scrolling area never goes to the fixed header unless level with it (left at the
+  list's edge jumped to Back).
+- For 1.10 (seen, not done): loading is half of a short run's work (the SWF's inflate, stb's, and `readShapeRecords`):
+  a faster inflate and shapes parsed on demand or on other cores; variable lookup (`getVarK` + `getProp`, a third of the
+  logic: walks the scopes each time) could remember where each name was found, per call site, in the generated code;
+  link-time optimization of the runtime (not the generated code).

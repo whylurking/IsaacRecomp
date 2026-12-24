@@ -1,4 +1,4 @@
-; IsaacRecomp mod. Turn it on or off with tools/mod_manager.html (or "mods =" in isaac.ini).
+; IsaacRecomp mod. Turn it on or off with tools/atlas.html#mods (or "mods =" in isaac.ini).
 id = widesaac
 name = WideSaac
 version = 1.3

@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isaac mod manager</title>
+<!--
+  Mod manager for IsaacRecomp: makes mods/mods.txt, the file that says which mods are on and their options. It lists
+  the mods that come with the program (put in this page by tools/embed_mods.py), grouped by their "category" line;
+  an existing mods.txt can be opened to change it (it also brings any other mods it lists). Nothing to install, no
+  folder access: the new file is downloaded. Works offline in any browser; nothing is uploaded anywhere.
+-->
+<style>
+  :root {
+    --paper: #e2dbcf;
+    --paper-2: #ece6dc;
+    --ink: #3f3c39;
+    --ink-soft: #6b665f;
+    --line: #c3baab;
+    --flesh: #c99694;
+    --blood: #8c2a2a;
+    --black: #000;
+    --ok: #3d6b3a;
+    --hand: "Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { min-height: 100vh; background: var(--paper); color: var(--ink); font: 17px/1.4 var(--hand); overflow-x: hidden; }
+  main { max-width: 860px; margin: 0 auto; padding: 0 16px 70px; }
+
+  /* top bar: the three things you do with the file, always in reach */
+  .bar {
+    position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 3px solid var(--black);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 0 10px;
+  }
+  .bar h1 { font: bold 30px/1 var(--hand); margin: 0 auto 0 0; letter-spacing: -.5px; }
+  .bar h1 .count { font-size: 17px; font-weight: normal; color: var(--ink-soft); margin-left: 6px; }
+  .btn {
+    font: bold 17px/1 var(--hand); cursor: pointer; border: 3px solid var(--black); border-radius: 8px 10px 7px 11px;
+    background: var(--black); color: var(--paper-2); padding: 9px 14px 7px;
+  }
+  .btn:hover { background: var(--blood); border-color: var(--blood); }
+  .btn.ghost { background: transparent; color: var(--ink); }
+  .btn.ghost:hover { background: rgba(0,0,0,.07); border-color: var(--black); }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--blood); outline-offset: 3px; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  #msg:empty { display: none; }
+  .msg, .done { padding: 8px 12px; margin: 12px 0 0; font-size: 16px; }
+  .msg { border-left: 6px solid var(--blood); background: rgba(140,42,42,.1); color: #5e1c1c; }
+  .done { border-left: 6px solid var(--ok); background: rgba(61,107,58,.12); color: #2c4d2a; }
+  body.over::after {
+    content: "Drop mods.txt to open it"; position: fixed; inset: 12px; z-index: 9; border: 4px dashed var(--blood);
+    background: rgba(226,219,207,.92); display: grid; place-items: center; font: bold 30px var(--hand); color: var(--blood);
+  }
+
+  /* categories: a scribbled heading and its mods */
+  .cat { margin-top: 26px; }
+  .cat h2 { font: bold 22px/1.1 var(--hand); margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
+  .cat h2 .on { font-size: 15px; font-weight: normal; color: var(--ink-soft); }
+  .cat h2::after { content: ""; flex: 1; height: 3px; background: var(--black); border-radius: 2px; transform: rotate(-.3deg); }
+  .mods { list-style: none; margin: 0; padding: 0; }
+  .mod { display: grid; grid-template-columns: 62px 1fr; gap: 0 14px; padding: 12px 0; border-bottom: 2px dashed var(--line); }
+  .mod:last-child { border-bottom: 0; }
+  .mod h3 { font: bold 21px/1.15 var(--hand); margin: 0; display: inline; }
+  .mod .ver { font-size: 14px; color: var(--ink-soft); margin-left: 6px; }
+  .mod .sum { margin: 2px 0 0; color: var(--ink-soft); }
+  .mod.off h3 { color: var(--ink-soft); }
+  .mod .warn { color: var(--blood); font-size: 15px; margin: 6px 0 0; }
+  .mod.off .warn { display: none; }
+  .mod a { color: var(--blood); }
+  details.more { margin-top: 4px; font-size: 15px; color: var(--ink-soft); }
+  details.more summary { cursor: pointer; width: max-content; color: var(--ink); }
+  details.more p { margin: 4px 0 0; max-width: 70ch; }
+
+  /* options: only shown while the mod is on */
+  .opts { margin: 10px 0 2px; display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 8px 14px; align-items: center;
+          padding: 10px 12px; background: var(--paper-2); border-radius: 4px 9px 5px 8px; font-size: 16px; }
+  .mod.off .opts { display: none; }
+  .opts label { color: var(--ink); }
+  .opts .hint { display: block; font-size: 13px; color: var(--ink-soft); line-height: 1.25; }
+  .opts .ctl { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .opts input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--blood); margin: 0; flex: none; }
+  .opts input[type=range] { flex: 1; min-width: 80px; max-width: 260px; accent-color: var(--blood); }
+  .opts output { min-width: 3.2em; font-weight: bold; }
+  .opts input[type=text], .opts select { font: inherit; color: var(--ink); background: #f6f2ec; border: 2px solid #8d8780; border-radius: 4px; padding: 2px 8px; width: 100%; max-width: 240px; }
+  @media (max-width: 560px) { .opts { grid-template-columns: 1fr; gap: 2px 0; } .opts .ctl { margin-bottom: 8px; } .bar h1 { flex-basis: 100%; } .bar .btn { flex: 1 1 0; font-size: 15px; padding: 8px 6px 6px; } }
+
+  /* the on/off switch */
+  .switch { position: relative; width: 62px; height: 34px; margin-top: 2px; }
+  .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 2; }
+  .switch .track { position: absolute; inset: 0; border: 3px solid var(--black); border-radius: 19px; background: #cfc6b8; transition: background .12s; }
+  .switch .knob { position: absolute; top: 5px; left: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--paper-2); border: 3px solid var(--black); transition: left .12s; }
+  .switch input:checked ~ .track { background: var(--flesh); }
+  .switch input:checked ~ .knob { left: 33px; background: #fff; }
+  .switch input:focus-visible ~ .track { outline: 3px solid var(--blood); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .switch .track, .switch .knob { transition: none; } }
+
+  code { font: 14px/1.3 ui-monospace, Consolas, monospace; background: rgba(0,0,0,.07); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+  footer { margin-top: 34px; font-size: 16px; color: var(--ink-soft); }
+  footer details { border-top: 2px dashed var(--line); padding: 10px 0; }
+  footer summary { cursor: pointer; color: var(--ink); font-weight: bold; }
+  footer ul { padding-left: 22px; margin: 6px 0; }
+  footer p { margin: 6px 0; max-width: 72ch; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <h1>Mods <span class="count" id="count"></span></h1>
+    <button type="button" class="btn ghost" id="open">Open mods.txt</button>
+    <button type="button" class="btn" id="save">Save mods.txt</button>
+    <button type="button" class="btn ghost" id="copy">Copy</button>
+    <input type="file" id="file" accept=".txt,text/plain" aria-label="Open mods.txt">
+  </div>
+  <div id="msg" aria-live="polite"></div>
+  <div id="cats"></div>
+
+  <footer>
+    <details>
+      <summary>Where mods.txt goes</summary>
+      <ul>
+        <li>Windows and Linux: the <code>mods</code> folder next to the program</li>
+        <li>Android: <code>IsaacRecomp/mods/</code> in the internal storage</li>
+        <li>Nintendo Switch: <code>sd:/switch/isaac/mods/</code></li>
+      </ul>
+      <p>Replace the one that is there and start the game: mods are read when it starts.</p>
+    </details>
+    <details>
+      <summary>Start from your current settings</summary>
+      <p>Open the <code>mods.txt</code> from the game's <code>mods</code> folder (or drop it on this page) before you
+      change anything. It also brings any other mods it lists.</p>
+    </details>
+    <details>
+      <summary>Adding or removing mods</summary>
+      <p>Put a mod's <code>.mod</code> file in the <code>mods</code> folder: the game adds it to <code>mods.txt</code>,
+      off. Delete a <code>.mod</code> file to remove that mod; one that came with the game stays deleted.</p>
+      <p><code>mods.txt</code> is plain text, so any text editor works too: <code>on = 1</code> or <code>on = 0</code>
+      under each <code>[id]</code>, and its options below.</p>
+    </details>
+  </footer>
+</main>
+
+<script id="builtin" type="application/json">
+[
+{
+"file": "BaseTime.mod",
+"id": "basetime",
+"name": "BaseTime",
+"version": "1.2",
+"description": "Speedrun timers. Next to the map (with WideSaac's Hyper Zoom, at the room's bottom left): the game time (mm:ss: the time you can move; it stops while paused, in cutscenes and while loading) and below it the total time (mm:ss:mmm: everything since the run started, pauses and loading included). The main menu shows, on a note of its own, your best time - the fastest run to the furthest ending you have reached: Mom, then Mom's Heart, then Isaac or Satan, then The Chest - (game time), and below it your last run's total time, with \"win\" (it reached an ending) or \"died\". It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "HUD",
+"summary": "Run timers (game time and total time), and your best and last times on the main menu.",
+"options": [
+{
+"key": "opacity",
+"value": "90",
+"note": "opacity = 10-100 (%)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "Basementory.mod",
+"id": "basementory",
+"name": "Basementory",
+"version": "1.0",
+"description": "Keeps a history of your runs in saves/basementory.txt: when each started, the game, the character, how it ended (an ending, a death or quitting) and where, the game time played, its items and trinket, its coins and seed. Runs with something special are marked: one of the game's challenges, a Challenge Lab challenge, the Daily Run (Flash Seed), a chosen seed, hard mode, GenesisConsole on, a run brought back by Continuum. Open tools/basementory.html in a browser and drop the file on it to see them, with a summary and filters; the page can also clear the history or change how many runs are kept (the newest 100 at first). A run Continuum leaves for later is written down when it is over. It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "Tools",
+"summary": "A history of your runs: open it with tools/basementory.html.",
+"options": [],
+"author": "IsaacRecomp",
+"engine": "basementory"
+},
+{
+"file": "Bumba.mod",
+"id": "bumba",
+"name": "Bumba",
+"version": "1.0",
+"description": "A new character (Wrath of the Lamb and Eternal Edition: the original game has no Bum Friend, dimes or ???): on the character select screen, one more place after the last character (after The Gone, with his mod on too), with his card like the others'. Bumba has a round head with a tilted pink bow on a small body; his head turns where he shoots and his body where he walks. He has Isaac's stats with slower tears, more damage, a lower shot speed, less range and a little more speed, no D6, one red heart and two soul hearts (the Flash games have no black hearts), 5 coins, no bombs and no keys. Beggars never appear in his runs. He shoots coins: a coin flies off slowly and speeds up, wobbling. Each coin is a penny (most often), a nickel or a dime (the rarest), among those he can pay for, paid with its value: a penny hits x2.2 and the next shot comes a little sooner, a nickel x3.6, a dime x5 and the next shot comes later. Every tear of a shot (Inner Eye's three, Mom's Eye's...) is a coin paid on its own; once he can't pay, the rest are dry tears. Every coin shot drops one coin again, always where he can reach it: if it hits nothing, the same coin where it landed (or on the nearest free spot); if it hurts an enemy, the same coin on a free spot near the enemy; if it kills one, a coin of its value or more where the enemy died (only that one). Those coins go after 10 seconds (blinking from 5) if not picked up, and when he leaves the room. The first time in a floor's first room a coin appears somewhere in it and stays: a dime under 20 coins, a nickel with 20 to 40, a penny half the time with more. The first time in its boss room: three nickels under 25 coins, one with 25 to 50, a penny (1 in 8 a dime) with more; those go after a while like the others. Fully charged Brimstone / Chocolate Milk shows his sad face. His own drawing and card on the character select screen (the card shows Penny Shot as his item), and his own pictures in the boss intro and the floor transition. While he (or anyone with Penny Shot) shoots coins, treasure rooms' items cost 25 cents and the shop's prices are five times the usual. Out of coins he shoots dry tears (they look like the spectral ones): less damage, much less range, a little more shot speed. With his heavy coins, Mom's Contact freezes half as often. Tear items keep working on the coins; what replaces the tears (Brimstone, Technology, Dr. Fetus, Mom's Knife) replaces the coins too. When he dies he digs himself into the floor. He has to be unlocked first: hold 99 coins at once in any run. Beating Mom with him makes him start with Mom's Contact; beating Isaac unlocks Bumba Friend (a small Bumba with a pink bow follows you and shoots coins with you, a little slower than Brother Bobby, at 0.9 times a player's coin damage; you pay one of his shots in two), beating Satan unlocks Piggy Bomb (active, 6 charges: a piggy bank charges at the nearest enemy and explodes like a Mr. Mega bomb on the first thing in its way - an enemy or boss, a rock, a wall -, dropping 1 to 6 coins) and beating ??? unlocks Penny Shot (+10 coins and coin shots for anyone - dry tears when out of coins; Bumba gets 25 coins and up to two soul hearts). Once unlocked, Piggy Bomb and Bumba Friend show up in treasure rooms and Penny Shot in devil rooms (one heart) and secret rooms; all three in the collection. What is unlocked is kept in saves/bumba_<game>.txt.",
+"warning": "",
+"help": "",
+"category": "Characters",
+"summary": "A new character to unlock: a bum who shoots coins. He unlocks three new items. Wrath of the Lamb and Eternal Edition.",
+"options": [],
+"author": "IsaacRecomp"
+},
+{
+"file": "ChallengeLab.mod",
+"id": "challengelab",
+"name": "Challenge Lab",
+"version": "1.1",
+"description": "A second page for the challenge list (\"To Do List\", Wrath of the Lamb and Eternal Edition): an arrow next to Back, like the collection's, turns to the Challenge Lab list, with up to 8 challenges of your own; the same arrow there goes back. Make them with tools/challenge_lab_maker.html, which writes mods/customchallenges.txt: each one has its name, where it ends (Mom, Mom's Heart, Isaac, Satan or The Chest), the character (The Gone too, with his mod on; Isaac without it), the starting items (The Gone's too, with his mod on) and trinket - the character starts with those only -, the rules the game's own challenges use (darkness, the labyrinth or the Lost on every floor, fewer or no treasure rooms, bad luck), Eternal Edition's hard mode, the Curse of the Blind (no tears of your own; familiars still shoot) and, as an advanced option, other base stats (speed, tears, damage, range, shot speed, luck, hearts, pickups). They can all be played from the start, and their runs are runs apart: nothing in them unlocks anything or counts in your statistics, endings, secrets or collection, and the item pools have every item, as if all were unlocked. Finished ones are crossed out (complete = 1 in customchallenges.txt). Eight challenges come with it, from fun to very hard (written into the mods folder when it has no list yet). Works with Continuum (a challenge left and resumed keeps its rules).",
+"warning": "",
+"help": "",
+"category": "Gameplay",
+"summary": "Up to 8 challenges of your own, on a new page of the challenge list.",
+"options": [],
+"author": "IsaacRecomp",
+"engine": "challengelab"
+},
+{
+"file": "Continuum.mod",
+"id": "continuum",
+"name": "Continuum",
+"version": "1.0",
+"description": "Lets you stop a run and come back to it later. On the pause screen, \"Exit to main menu\" asks \"Are you sure you want me to die?\": \"Yes\" ends the run as always, and \"No\", in a room with no enemies left, saves the run and goes to the main menu. The next time you press Start there, you are back in that run, in that room, with everything you had. You appear in front of the door you last came in by (in the middle of the room in a floor's first room, before you have been anywhere else); if something is in the way now, on the free spot nearest to it. In a room with enemies, \"No\" does what it always did (back to the run). A click outside the note, or the controller's B / circle, takes you back to the pause screen. The run is kept in saves/continuum_<game>.txt until you carry on with it. Works with The Gone and BaseTime (the clocks carry on).",
+"warning": "",
+"help": "",
+"category": "Gameplay",
+"summary": "Leave a run and carry on with it later, as Rebirth's \"Continue\".",
+"options": [],
+"author": "IsaacRecomp",
+"engine": "continuum"
+},
+{
+"file": "FlashSeed.mod",
+"id": "flashseed",
+"name": "Flash Seed",
+"version": "1.1",
+"description": "Every run gets a seed, eight letters and digits (as in Rebirth), shown on a note on the pause screen. The character select gets one more note, above \"Who am I?\": \"X TO SEED\" - your controller's left face button (square on PlayStation, X on Xbox, Y on Nintendo) when one is connected, TAP on a touch screen, else the E key (or click it). It opens a note to write a seed on: type it (PC), with the console's keyboard (Switch), or with the arrows above and below each character (touch screens and controllers: down goes A to Z then 0 to 9, up the other way; X on Nintendo / the left button elsewhere clears it). A seed chosen there is written in red on the note and on the pause screen, and every run started from that character select plays it - Retry and R held too - until you go back to the menu. The seed makes the floors, what each room holds and the starting items; inside a room the game's chance plays as always, and later floors match as long as the run went the same way (the game's floors also depend on a few things like having all your health). A run with a chosen seed is a run apart: nothing it does is kept - no unlocks, secrets, statistics or completion marks, and Continuum doesn't save it. No seeds in the challenges (the game's and Challenge Lab's). Daily Run (option \"daily\"): the character select gets a second note, \"Y TO DAILY RUN\" (your controller's top face button - triangle on PlayStation, Y on Xbox, X on Nintendo - or TAP on a touch screen; or click it). It starts the day's run at once: made from the date alone, the same for everyone that day - a character (any of them, locked or not; The Gone or Bumba only with their mod on), where it ends, and a theme of the day (Glass Cannon, Machine Gun, Sniper, Tank, Bomber, Lights Out, Blind Faith, Angel Wings, Wild Card...: stats, items, a trinket, curses, treasure rooms, hard mode), with its seed. It is a run apart, as Challenge Lab's: nothing it does is kept, and every item can turn up whatever you have unlocked. The three games make it as alike as they can. The note is green while today's run is still to be played; once played it turns grey, with a countdown (hh:mm:ss) to the next one, at midnight. Only the day's first run counts, on the main menu's Stats sheet: Daily Wins (its ending reached), Actual Streak and Max Streak (days won in a row: dying in it or leaving it ends the streak; days you don't play don't, and neither does a run Continuum saves for later). Playing it again the same day is practice. Kept in saves/daily_<game>.txt.",
+"warning": "",
+"help": "",
+"category": "Gameplay",
+"summary": "Seeds, as in Rebirth: every run has one, shown on the pause screen, and you can choose it. And the Daily Run: one run a day, the same for everyone.",
+"options": [
+{
+"key": "daily",
+"value": "1",
+"note": "daily = 1 puts the Daily Run's note on the character select and its record on the Stats sheet (0: no Daily Run)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "GenesisConsole.mod",
+"id": "genesis",
+"name": "GenesisConsole",
+"version": "1.1",
+"description": "A console to type commands during a run, like Rebirth's: give items, spawn trinkets, cards, pills, pickups, enemies and bosses, change your stats, hearts and pickups, god mode, open doors, teleport to any room or floor, turn the other mods on or off and change their options for the session, and more. Hearts, soul hearts, coins, bombs and keys go up to 999; every command has short forms (dmg, tear, coin...). Open it with the key above Tab, the controller's Back / Minus button, or a tap with three fingers.",
+"warning": "While this mod is on, NOTHING is saved and nothing can be unlocked: no achievements, unlocks, statistics or collection, and option changes are not kept either. Your save is not touched: turn the mod off to play normally again.",
+"help": "genesis_wiki.html",
+"category": "Cheats",
+"summary": "A console to type commands: give items, spawn things, change floor, god mode...",
+"options": [
+{
+"key": "key",
+"value": "grave",
+"note": "key = the keyboard key that opens the console: grave (the key above Tab) or a key name (F1, F2, F4...F10, Insert...)"
+},
+{
+"key": "pause",
+"value": "1",
+"note": "pause = 1 pauses the game while the console is open (0: the game goes on)"
+},
+{
+"key": "opacity",
+"value": "85",
+"note": "opacity = 30-100 (%) of the console's background"
+},
+{
+"key": "badge",
+"value": "1",
+"note": "badge = 1 shows \"GENESIS - NOT SAVED\" in a corner during runs (0: hidden)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "GoodSaac.mod",
+"id": "goodsaac",
+"name": "Good Saac",
+"version": "1.7",
+"description": "Fixes known bugs of the Flash games. In the original and Wrath of the Lamb: the wrong lines under some items' names when you pick them up (Sacred Heart said \"Tears Up\", MEAT! \"Tears + HP Up\"...), \"Magdalena\" and \"XXX\" in mini-boss banners, an Eternal Heart that didn't save ??? (or anyone with no heart containers left), Mom's Heart saying \"Isaac!\" over and over in its last phase. In every version: the challenge room's music going on after you leave the room by teleport or an extra life. Also: \"<3\" with no name in the collection, an empty picture in the death diary (Razor Blade, \"killed by nothing\"), pills for sale that change colour when bought, challenge waves coming all at once after a pause, a red screen that stays after Mom, The Gamekid leaving the head flipped, Daddy Longlegs stomping only once on bosses that don't move, Mom's or Satan's foot hurting you after they die, secrets unlocked by the wrong deed (Headless Horseman, The Chest with ??? and Eve), XL Depths' first boss treated as Mom, Forget Me Now turning the Cathedral into Sheol, two secrets per key on the secrets screen, no sound when choosing a character with the keys (Wrath of the Lamb), a new run starting in the doorway you last came in by in the run before, the devil / angel room door hidden after Mom, the game freezing when no item is left to give (it gives Breakfast, as Rebirth does), and familiars' shots going the wrong way, far too fast or not at all next to Robo-Baby (its laser left the wrong aim for the familiars after it). One improvement, as in Rebirth: no limit to the babies that follow you (the game has three at most, two in the original). Each fix can be turned off on its own. Also an option off by default, Teleport to Room (as Rebirth's map): in a room with no enemies left, click or tap a room of the map you already visited on this floor to teleport there (WideSaac's Minimap+ too); you come in by the door you last went through. And Quick Reset (on by default): hold E + R on a keyboard, ZL + ZR on a controller or the pause button: the screen goes black over 2.5 s and a new run starts, as Retry after dying (let go before and nothing happens). And Discord Rich Presence (on by default): your Discord friends see what you are playing - in the menus, playing a character on a floor, in a challenge - in English, shown as playing \"Isaac Recomp\".",
+"warning": "",
+"help": "",
+"category": "Fixes",
+"summary": "Fixes bugs of the original games, most of them the way Eternal Edition later did.",
+"options": [
+{
+"key": "subtitles",
+"value": "1",
+"note": "subtitles = 1 corrects the line under the name of 14 items (original and Wrath of the Lamb) (0: no)"
+},
+{
+"key": "names",
+"value": "1",
+"note": "names = 1 writes Magdalene and ??? in mini-boss banners (original and Wrath of the Lamb) (0: no)"
+},
+{
+"key": "eternal_heart",
+"value": "1",
+"note": "eternal_heart = 1 lets an Eternal Heart save a character with no heart containers, as in Eternal Edition (0: no)"
+},
+{
+"key": "mom_voice",
+"value": "1",
+"note": "mom_voice = 1 stops Mom's Heart / It Lives! repeating \"Isaac!\" many times in a row (0: no)"
+},
+{
+"key": "challenge_music",
+"value": "1",
+"note": "challenge_music = 1 stops the challenge room's music when you leave the room (0: no)"
+},
+{
+"key": "heart_name",
+"value": "1",
+"note": "heart_name = 1 shows the name of <3 in the collection (0: no)"
+},
+{
+"key": "last_will",
+"value": "1",
+"note": "last_will = 1 fills the death diary's empty pictures (Razor Blade, \"killed by nothing\") (0: no)"
+},
+{
+"key": "shop_pills",
+"value": "1",
+"note": "shop_pills = 1 shows pills for sale in the colour they have when you use them (0: no)"
+},
+{
+"key": "challenge_pause",
+"value": "1",
+"note": "challenge_pause = 1 stops challenge waves coming while the game is paused (0: no)"
+},
+{
+"key": "mom_red",
+"value": "1",
+"note": "mom_red = 1 puts the screen's colour back if you leave the room during Mom's red flash (0: no)"
+},
+{
+"key": "gamekid_head",
+"value": "1",
+"note": "gamekid_head = 1 turns the head back the right way when The Gamekid ends (0: no)"
+},
+{
+"key": "daddy_stomps",
+"value": "1",
+"note": "daddy_stomps = 1 lets Daddy Longlegs keep stomping bosses that don't move (0: no)"
+},
+{
+"key": "foot_shadow",
+"value": "1",
+"note": "foot_shadow = 1 stops Mom's and Satan's foot hurting you once they are dead (0: no)"
+},
+{
+"key": "mom_deals",
+"value": "1",
+"note": "mom_deals = 1 shows the devil / angel room door in Mom's room once she is dead (0: no)"
+},
+{
+"key": "breakfast",
+"value": "1",
+"note": "breakfast = 1 gives Breakfast when no item is left to give instead of freezing (0: no)"
+},
+{
+"key": "unlocks",
+"value": "1",
+"note": "unlocks = 1 unlocks the right secrets (Headless Horseman, The Chest with ??? / Eve) (0: no)"
+},
+{
+"key": "xl_depths",
+"value": "1",
+"note": "xl_depths = 1 makes XL Depths' first boss a normal boss, not Mom (0: no)"
+},
+{
+"key": "forget_me_now",
+"value": "1",
+"note": "forget_me_now = 1 keeps the Cathedral a Cathedral after Forget Me Now (0: no)"
+},
+{
+"key": "secrets_keys",
+"value": "1",
+"note": "secrets_keys = 1 moves one secret per arrow key on the secrets screen (0: no)"
+},
+{
+"key": "start_spot",
+"value": "1",
+"note": "start_spot = 1 starts every new run where the first one starts, not where you last came into a room (0: no)"
+},
+{
+"key": "select_click",
+"value": "1",
+"note": "select_click = 1 plays the click when you change character with the keys (Wrath of the Lamb) (0: no)"
+},
+{
+"key": "familiar_shots",
+"value": "1",
+"note": "familiar_shots = 1 keeps familiars' shots going where you aim when Robo-Baby is there too (0: no)"
+},
+{
+"key": "familiars",
+"value": "1",
+"note": "familiars = 1 lets every baby item have its baby, as in Rebirth (the game has three at most, two in the original) (0: no)"
+},
+{
+"key": "teleport",
+"value": "0",
+"note": "teleport = 1: in a room with no enemies left, a click / tap on a room of the map already visited on this floor teleports there (0: no)"
+},
+{
+"key": "quick_reset",
+"value": "1",
+"note": "quick_reset = 1: hold E + R, ZL + ZR or the pause button for 2.5 s (the screen goes black) to start a new run, as Retry (0: no)"
+},
+{
+"key": "discord",
+"value": "1",
+"note": "discord = 1: Discord Rich Presence - your Discord friends see what you play (in the menus, playing a character on a floor, in a challenge...), in English, while Discord runs on this computer (Windows, Linux, macOS) (0: no)"
+}
+],
+"author": "IsaacRecomp",
+"engine": "goodsaac"
+},
+{
+"file": "Itemnomicon.mod",
+"id": "itemnomicon",
+"name": "Itemnomicon",
+"version": "1.5",
+"description": "Walk up to an item, a trinket or a card you can pick up or buy, and a card over it tells you what it is: its name (in the colour of its quality: grey 0, white 1, blue 2, violet 3, gold 4, as Rebirth rates the same items), what kind of thing it is (passive or active item, and its quality), the stats it changes (green up, red down) and what it does. In the collection (\"Stuff I found\"), the item you point at gets a note under its picture saying what it does (option collection). The stat changes are the game's own, measured in each version of the game. It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "HUD",
+"summary": "Walk up to an item, trinket or card to see what it is and what it does.",
+"options": [
+{
+"key": "range",
+"value": "1",
+"note": "range = 0.5-4: how close you have to be, in tiles (1: next to it)"
+},
+{
+"key": "opacity",
+"value": "100",
+"note": "opacity = 30-100 (%)"
+},
+{
+"key": "trinkets",
+"value": "1",
+"note": "trinkets = 1 shows the card over trinkets too (0: only items and cards)"
+},
+{
+"key": "cards",
+"value": "1",
+"note": "cards = 1 shows the card over tarot and playing cards too (0: not over them)"
+},
+{
+"key": "collection",
+"value": "1",
+"note": "collection = 1 writes what the item pointed at does on a note under its picture in the collection (0: not there)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "LAQ.mod",
+"id": "laq",
+"name": "LAQ (Lossless Audio Quality)",
+"version": "1.0",
+"description": "The music inside the games is mono and compressed (MP3). Put your own copy of The Binding of Isaac soundtrack by Danny Baranowsky in the folder mods/LAQ (FLAC, WAV, Ogg Vorbis or MP3: the Bandcamp / itch.io FLAC download, or Steam's soundtrack files) and the games play it instead, in stereo and at its own quality. The file names don't matter: the first time, each piece of the game's music is found in your files by its sound (in the background, about a minute; the game's own music plays meanwhile), and mods/LAQ/found_<game>.txt lists what was found where. The songs keep the games' loops and timing, and the volume of the game's own music. Anything not found in your files (Eternal Edition's new songs, say) stays the game's own. Not on PSP.",
+"warning": "",
+"help": "",
+"category": "Sound",
+"summary": "The games' music from your own copy of the soundtrack: in stereo, at its full quality.",
+"options": [],
+"author": "IsaacRecomp",
+"engine": "laq"
+},
+{
+"file": "Marksman.mod",
+"id": "marksman",
+"name": "Marksman",
+"version": "1.0",
+"description": "Your progress with each character, as Rebirth's completion marks. The character select gets one more note (in Eternal Edition between the hard mode note and Select!) with a mark for each ending - Mom (a footprint), Mom's Heart (a heart), Isaac (a cross), Satan (an upside-down cross) and ??? (a question mark); the original game has only Mom and Mom's Heart; a mark only appears once that boss has been met in some run, so nothing is spoiled -, for the character shown: faint until that character has reached it, written in once it has, red when it was in Eternal Edition's hard mode. The Gone has his own (with his mod on). An ending counts when its last boss is beaten (its room cleared) or the game shows it, in normal runs: not in challenges, Challenge Lab or with GenesisConsole on. Only endings reached with the mod on count (the game's save doesn't keep them by character). During a challenge (the game's and Challenge Lab's), the goal's mark is shown small in the HUD band, top left (with WideSaac's Hyper Zoom, in the top left corner). Kept in saves/marksman_<game>.txt. It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "HUD",
+"summary": "Completion marks for each character, as in Rebirth, and the challenge's goal on screen.",
+"options": [
+{
+"key": "note",
+"value": "1",
+"note": "note = 1 shows the marks note on the character select (0: no)"
+},
+{
+"key": "challenge_goal",
+"value": "1",
+"note": "challenge_goal = 1 shows the goal's mark during a challenge (0: no)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "PillLog.mod",
+"id": "pilllog",
+"name": "PillLog",
+"version": "1.1",
+"description": "Pills you have already taken this run are known by sight: their effect is written over every pill of that colour lying in the room or for sale (green when it's a good one, red when not), the pause screen lists the six pill colours of the run with what each one does, and (option \"banner\") the banner can say the effect when you pick one up instead of \"Pills here!\". The names are the game's own, as its HUD shows them. It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "HUD",
+"summary": "Pills you already took this run show their effect.",
+"options": [
+{
+"key": "labels",
+"value": "1",
+"note": "labels = 1 writes the effect over known pills in the room (0: no)"
+},
+{
+"key": "banner",
+"value": "0",
+"note": "banner = 1 shows the effect in the banner when you pick up a known pill (0, the default: the game's \"Pills here!\")"
+},
+{
+"key": "pause_list",
+"value": "1",
+"note": "pause_list = 1 lists the pills of the run on the pause screen (0: no)"
+},
+{
+"key": "opacity",
+"value": "100",
+"note": "opacity = 30-100 (%)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "RainbowVision.mod",
+"id": "rainbowvision",
+"name": "RainbowVision",
+"version": "1.1",
+"description": "Colours for colour-blind players: the whole picture is recoloured so the colours you can't tell apart (red and green, or blue and yellow) look different - hearts, pills, enemies, items. Choose your kind of colour blindness: protanopia (red-blind), deuteranopia (green-blind, the most common) or tritanopia (blue-blind). For photosensitive players there are two more options (off at first; type = none uses only them): dim flashes softens the games' flashes - enemies flashing bright red when hit, Mom's red pulse when she dies, white bursts, the colour strobing of My Little Unicorn and The Gamekid - into gentle tints; steady blink shows the player half see-through and steady after being hurt, instead of blinking on and off. (The Flash games never shake the screen.) It only changes what is on screen: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "Screen",
+"summary": "Colour-blind modes (recolours the screen so the colours you mix up look different), and options for photosensitive players.",
+"options": [
+{
+"key": "type",
+"value": "deuteranopia",
+"note": "type = deuteranopia | protanopia | tritanopia | none: your kind of colour blindness (none: no colour change, for the options below alone)"
+},
+{
+"key": "strength",
+"value": "100",
+"note": "strength = 0-100 (%): how much the colours are changed"
+},
+{
+"key": "dim_flashes",
+"value": "0",
+"note": "dim_flashes = 0-100 (%): how much bright flashes are softened (0: as the game has them)"
+},
+{
+"key": "steady_blink",
+"value": "0",
+"note": "steady_blink = 1 shows the player steady and half see-through after being hurt, instead of blinking (0: as the game does)"
+}
+],
+"author": "IsaacRecomp",
+"engine": "rainbow"
+},
+{
+"file": "StatOn.mod",
+"id": "staton",
+"name": "StatOn",
+"version": "1.2",
+"description": "Shows your character's stats on the left of the screen during a run: speed, tears, damage, range, shot speed and luck, each with its symbol, and the chance of a devil room (and of an angel room) on this floor. When one changes, the difference appears next to it for a moment (green up, red down). Inspired by Repentance. It only reads the game: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "HUD",
+"summary": "Your stats and the devil / angel room chance on the left of the screen.",
+"options": [
+{
+"key": "show_changes",
+"value": "1",
+"note": "show_changes = 1 shows the +/- next to a stat when it changes (0: never)"
+},
+{
+"key": "show_deals",
+"value": "1",
+"note": "show_deals = 1 shows the devil / angel room chances (0: only the stats)"
+},
+{
+"key": "opacity",
+"value": "90",
+"note": "opacity = 10-100 (%)"
+},
+{
+"key": "size",
+"value": "1",
+"note": "size = 1-5: how big the stats are drawn (1, the default: the smallest)"
+},
+{
+"key": "margin",
+"value": "1",
+"note": "margin = 1-5: how far from the left edge of the screen (1: next to it)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "TheGone.mod",
+"id": "thegone",
+"name": "The Gone",
+"version": "1.6",
+"description": "A new character, in the spirit of Rebirth's The Lost: on the character select screen, one more place after the last character, with his own drawing and his card like the others' (name, stats, starting item), and his own pictures in the boss intro and the floor transition. The Gone is a pale Isaac (3.5 damage, Isaac's speed) who starts with Spirit of the Night (he flies and his tears go through rocks; in the original game, Transcendence and the Ouija Board) and has no hearts at all: he can't pick up hearts of any kind, gain heart containers or extra lives, and the first hit kills him. In devil rooms he can take one deal for free, and then the other deals disappear. Random on the character select screen can pick him too. He has to be unlocked first: clear three floors in a row without getting hit or picking up a heart. Beating Mom's Heart with him unlocks the card Negative Isaac (a 15-second shield), beating it with no passive item but his own unlocks Nothing (treasure rooms: some enemies are just not there; active items, trinkets, cards, pills and bombs are fine, a passive item picked up rules it out for that run), beating Isaac unlocks The Void Shard (devil rooms: some enemy shots go through you) and beating Satan unlocks Black Mirror (treasure rooms: the room turns negative, half the enemies turn round - what came for you keeps away and the other way round - and the others go for each other). What is unlocked is kept in saves/thegone_<game>.txt. Option Buffed (off by default): 20% more damage (all of it: what items add or take away too), he starts holding Negative Isaac once it is unlocked, one card in five that turns up is Negative Isaac (once unlocked), and each boss he beats leaves a random trinket in its room (a random card in the original game, which has no trinkets); not in Challenge Lab runs.",
+"warning": "",
+"help": "",
+"category": "Characters",
+"summary": "A new character to unlock, like The Lost: one hit and he dies. He unlocks four new things.",
+"options": [
+{
+"key": "buffed",
+"value": "0",
+"note": "buffed = 1 makes him stronger: x1.2 damage (items' changes too), Negative Isaac to start with and as one card in five (once unlocked), a random trinket for each boss beaten (original game: a card) (0: no)"
+}
+],
+"author": "IsaacRecomp"
+},
+{
+"file": "WideSaac.mod",
+"id": "widesaac",
+"name": "WideSaac",
+"version": "1.3",
+"description": "For wide (16:9, 16:10, 21:9...) and other screens. With Hyper Zoom (on by default), the room itself fills the screen during the whole run (paused and dead too; boss intros, floor cutscenes and endings are shown in the room's space with black sides, so the zoom never changes): the HUD band and the map go, and your hearts, active item and charges, coins, bombs, keys and pill / card are shown on the room's right side. With Hyper Zoom, M (L3 on a controller, a four-finger tap on a touch screen) shows or hides Minimap+: the map, larger and see-through, in the middle of the room. The menus always fill the whole screen; with fill = 1 the game's own background also fills the sides during play instead of black bars. It only changes what is drawn: runs play exactly the same with it on.",
+"warning": "",
+"help": "",
+"category": "Screen",
+"summary": "For wide screens. Hyper Zoom: the room fills the whole screen.",
+"options": [
+{
+"key": "hyper_zoom",
+"value": "1",
+"note": "hyper_zoom = 1 (the default): during play, the room fills the screen without the HUD band and the map (0: the whole game screen)"
+},
+{
+"key": "minimap",
+"value": "1",
+"note": "minimap = 1: with Hyper Zoom, M / L3 / four fingers show or hide Minimap+ (0: no map at all with Hyper Zoom)"
+},
+{
+"key": "fill",
+"value": "0",
+"note": "fill = 1: the game's background around the game instead of black bars (0, the default: black bars)"
+}
+],
+"author": "IsaacRecomp"
+}
+]
+</script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var CATS = ['HUD', 'Screen', 'Sound', 'Gameplay', 'Fixes', 'Characters', 'Cheats'];   // (in this order; others after them, then "Other")
+  var CAT_NAMES = { HUD: 'On screen info', Screen: 'Display', Gameplay: 'Gameplay', Characters: 'Characters', Cheats: 'Cheats', Fixes: 'Bug fixes', Other: 'Other mods' };
+  function mk(m) {
+    return { id: m.id, name: m.name || m.id, version: m.version || '', category: m.category || 'Other', summary: m.summary || '',
+             description: m.description || '', warning: m.warning || '', help: m.help || '', on: false,
+             options: (m.options || []).map(function (o) { return { key: o.key, value: o.value, note: o.note || '' }; }) };
+  }
+  var mods = JSON.parse($('builtin').textContent).map(mk);
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function say(cls, html) { $('msg').innerHTML = html ? '<div class="' + cls + '">' + html + '</div>' : ''; }
+  function find(id) { return mods.filter(function (m) { return m.id === id; })[0]; }
+  function firstSentence(s) { var m = String(s).match(/^.*?[.!?](?=\s|$)/); return m ? m[0] : s; }
+
+  // ---- mods.txt (the same rules as the game: rt/mods.cpp)
+  function parseTxt(text) {
+    var secs = [], cur = null, note = '', first = false;
+    text.replace(/^﻿/, '').split(/\r?\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { note = ''; return; }
+      if (line[0] === ';' || line[0] === '#') {
+        var c = line.replace(/^[;#]\s*/, '');
+        if (cur && first) { cur.title = c; first = false; } else note = c;
+        return;
+      }
+      var sec = line.match(/^\[([^\]]+)\]/);
+      if (sec) { cur = { id: sec[1].trim().toLowerCase(), on: null, options: [], title: '' }; secs.push(cur); first = true; note = ''; return; }
+      first = false;
+      var eq = line.indexOf('='); if (eq < 0 || !cur) return;
+      var k = line.slice(0, eq).trim().toLowerCase(), v = line.slice(eq + 1).trim();
+      if (k === 'on') cur.on = /^(1|yes|true|on)$/i.test(v);
+      else cur.options.push({ key: k, value: v, note: note });
+      note = '';
+    });
+    return secs;
+  }
+  function makeTxt() {
+    var out = ['; IsaacRecomp - mods.txt: which mods are on, and their options.',
+      '; Change it with any text editor: "on = 1" turns a mod on, "on = 0" turns it off; the lines under it are',
+      '; its options, each one explained just above it. tools/mod_manager.html can also make this file for you.',
+      '; The game reads it when it starts. A new mod put in this folder is added here by itself (off).'];
+    mods.forEach(function (m) {
+      out.push('', '[' + m.id + ']', '; ' + m.name + (m.version ? ' ' + m.version : '') + (m.description ? ' - ' + m.description : ''), 'on = ' + (m.on ? 1 : 0));
+      m.options.forEach(function (o) { if (o.note) out.push('; ' + o.note); out.push(o.key + ' = ' + String(o.value).replace(/[\r\n]/g, ' ').trim()); });
+    });
+    return out.join('\r\n') + '\r\n';
+  }
+  function load(text) {
+    var secs = parseTxt(text), n = 0;
+    secs.forEach(function (s) {
+      var m = find(s.id);
+      if (!m) {   // a mod that didn't come with the program: what mods.txt says about it
+        var t = s.title.match(/^(.*?)(?: (\d[\w.]*))?(?: - (.*))?$/) || [];
+        m = mk({ id: s.id, name: t[1] || s.id, version: t[2] || '', description: t[3] || '' });
+        mods.push(m);
+      }
+      if (s.on !== null) m.on = s.on;
+      s.options.forEach(function (o) {
+        var mo = m.options.filter(function (x) { return x.key === o.key; })[0];
+        if (mo) mo.value = o.value; else m.options.push(o);
+      });
+      n++;
+    });
+    render();
+    say(n ? 'done' : 'msg', n ? 'Opened: ' + n + ' mod' + (n === 1 ? '' : 's') + ' and their settings.' : 'That isn\'t a mods.txt: it has no <code>[id]</code> sections.');
+  }
+
+  // ---- one option: what kind of control its note asks for
+  //   "key = a | b | c: ..."   a list        "key = 1-5: ..."  a slider        "key = 1 does ... (0: ...)"  a tick box
+  function control(o, id, data) {
+    var note = o.note, rest = note.replace(/^[\w-]+\s*=\s*/, '');
+    var hint = '', html;
+    var list = rest.match(/^([^:]+?)\s*:\s*(.*)$/);
+    var choices = list && list[1].indexOf('|') >= 0 ? list[1].split('|').map(function (x) { return x.trim(); }) : null;
+    var range = rest.match(/^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*(?:\(([^)]*)\))?\s*:?\s*(.*)$/);
+    if (choices) {
+      if (choices.indexOf(o.value) < 0) choices.push(o.value);
+      hint = list[2];
+      html = '<select id="' + id + '"' + data + '>' + choices.map(function (c) { return '<option' + (c === o.value ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>';
+    } else if (range && !isNaN(parseFloat(o.value))) {
+      var lo = parseFloat(range[1]), hi = parseFloat(range[2]), unit = range[3] === '%' ? '%' : '';
+      var dec = /\./.test(range[1] + range[2]), step = dec ? 0.1 : hi - lo > 20 ? 5 : 1;
+      hint = range[4];
+      html = '<input type="range" id="' + id + '"' + data + ' min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + esc(o.value) + '" data-unit="' + unit + '">' +
+             '<output for="' + id + '">' + esc(o.value) + unit + '</output>';
+    } else if (o.value === '0' || o.value === '1') {
+      hint = rest.replace(/^1\s*:?\s*/, '');
+      html = '<input type="checkbox" id="' + id + '"' + data + (o.value === '1' ? ' checked' : '') + '>';
+    } else {
+      hint = rest.replace(/^[^:]*:\s*/, '');
+      html = '<input type="text" id="' + id + '"' + data + ' value="' + esc(o.value) + '">';
+    }
+    var name = o.key.replace(/_/g, ' '); name = name[0].toUpperCase() + name.slice(1);
+    return '<label for="' + id + '">' + esc(name) + (hint ? '<span class="hint">' + esc(hint) + '</span>' : '') + '</label><span class="ctl">' + html + '</span>';
+  }
+
+  // ---- the list, by category
+  function render() {
+    var order = CATS.slice();
+    mods.forEach(function (m) { if (order.indexOf(m.category) < 0 && m.category !== 'Other') order.push(m.category); });
+    order.push('Other');
+    var html = '';
+    order.forEach(function (c) {
+      var list = mods.map(function (m, i) { return [m, i]; }).filter(function (p) { return p[0].category === c; });
+      if (!list.length) return;
+      html += '<section class="cat" aria-labelledby="c-' + esc(c) + '"><h2 id="c-' + esc(c) + '">' + esc(CAT_NAMES[c] || c) +
+              ' <span class="on" data-cat="' + esc(c) + '"></span></h2><ul class="mods">';
+      list.forEach(function (p) {
+        var m = p[0], i = p[1];
+        var sum = m.summary || firstSentence(m.description);
+        var more = m.description && m.description !== sum ? m.description : '';
+        var opts = m.options.length ? '<div class="opts">' + m.options.map(function (o, j) {
+          return control(o, 'o' + i + '_' + j, ' data-mod="' + i + '" data-opt="' + j + '"');
+        }).join('') + '</div>' : '';
+        html += '<li class="mod' + (m.on ? '' : ' off') + '" id="mod' + i + '">' +
+          '<div class="switch"><input type="checkbox" role="switch" id="m' + i + '" data-mod="' + i + '"' + (m.on ? ' checked' : '') + '><span class="track"></span><span class="knob"></span></div>' +
+          '<div><label for="m' + i + '"><h3>' + esc(m.name) + '</h3></label>' + (m.version ? '<span class="ver">' + esc(m.version) + '</span>' : '') +
+          (sum ? '<p class="sum">' + esc(sum) + '</p>' : '') +
+          (m.warning ? '<p class="warn">' + esc(m.warning) + '</p>' : '') +
+          (more || /^[\w.-]+\.html$/.test(m.help) ? '<details class="more"><summary>More</summary>' + (more ? '<p>' + esc(more) + '</p>' : '') +
+            (/^[\w.-]+\.html$/.test(m.help) ? '<p><a href="' + esc(m.help) + '" target="_blank" rel="noopener">How to use it</a></p>' : '') + '</details>' : '') +
+          opts + '</div></li>';
+      });
+      html += '</ul></section>';
+    });
+    $('cats').innerHTML = html;
+    counts();
+    Array.prototype.forEach.call($('cats').querySelectorAll('.switch input'), function (cb) {
+      cb.addEventListener('change', function () {
+        mods[+cb.dataset.mod].on = cb.checked;
+        $('mod' + cb.dataset.mod).classList.toggle('off', !cb.checked);
+        counts(); say();
+      });
+    });
+    Array.prototype.forEach.call($('cats').querySelectorAll('.opts input, .opts select'), function (inp) {
+      inp.addEventListener(inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input', function () {
+        var v = inp.type === 'checkbox' ? (inp.checked ? '1' : '0') : inp.value;
+        mods[+inp.dataset.mod].options[+inp.dataset.opt].value = v;
+        if (inp.type === 'range') inp.nextElementSibling.textContent = v + inp.dataset.unit;
+        say();
+      });
+    });
+  }
+  function counts() {
+    var on = mods.filter(function (m) { return m.on; }).length;
+    $('count').textContent = on + ' of ' + mods.length + ' on';
+    Array.prototype.forEach.call(document.querySelectorAll('.cat h2 .on'), function (s) {
+      var c = s.dataset.cat, all = mods.filter(function (m) { return m.category === c; });
+      var n = all.filter(function (m) { return m.on; }).length;
+      s.textContent = n ? n + ' on' : '';
+    });
+  }
+
+  // ---- open / save
+  function readFile(f) {
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { load(String(r.result)); };
+    r.onerror = function () { say('msg', 'That file could not be read. Try opening it again.'); };
+    r.readAsText(f);
+  }
+  $('open').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () { readFile(this.files[0]); this.value = ''; });
+  var depth = 0;
+  document.addEventListener('dragenter', function (e) { e.preventDefault(); depth++; document.body.classList.add('over'); });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; document.body.classList.remove('over'); } });
+  document.addEventListener('drop', function (e) { e.preventDefault(); depth = 0; document.body.classList.remove('over'); readFile(e.dataTransfer && e.dataTransfer.files[0]); });
+  $('save').addEventListener('click', function () {
+    var blob = new Blob([makeTxt()], { type: 'text/plain' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'mods.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    say('done', 'Saved <b>mods.txt</b> to your downloads. Put it in the game\'s <code>mods</code> folder, replacing the one there.');
+  });
+  $('copy').addEventListener('click', function () {
+    var t = makeTxt();
+    var ok = function () { say('done', 'Copied. Paste it over everything in <code>mods/mods.txt</code> and save.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function () { fallback(t); ok(); });
+    else { fallback(t); ok(); }
+  });
+  function fallback(t) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove(); }
+  render();
+})();
+</script>
+</body>
+</html>

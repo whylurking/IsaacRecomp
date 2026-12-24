@@ -634,7 +634,8 @@ static void runGoto(MovieClip* c, int frame, bool implicit) {
 }
 
 void gotoFrame(MovieClip* c, int frame, bool stop) {
-    if (const char* gt = getenv("ISAAC_GOTOTRACE")) {   // (testing) who sends a clip to a frame
+    static const char* const gt = getenv("ISAAC_GOTOTRACE");   // (asked once: this runs all the time)
+    if (gt) {   // (testing) who sends a clip to a frame
         std::string p = targetPath(c)->s;
         if (p.find(gt) != std::string::npos) logf("[goto] t=%u %s -> %d (from %d)\n", g_player.tick, p.c_str(), frame, c->cur);
     }

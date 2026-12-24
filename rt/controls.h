@@ -15,7 +15,8 @@
 namespace fl {
 
 enum Action { A_MOVE_UP, A_MOVE_DOWN, A_MOVE_LEFT, A_MOVE_RIGHT, A_SHOOT_UP, A_SHOOT_DOWN, A_SHOOT_LEFT, A_SHOOT_RIGHT,
-              A_BOMB, A_ITEM, A_CARD, A_PAUSE, A_COUNT };
+              A_BOMB, A_ITEM, A_CARD, A_PAUSE, A_FULLSCREEN, A_COUNT };   // (A_FULLSCREEN: not a game key - the window;
+                                                                         // keyboard F11, no controller button; it can be empty)
 enum Device { DEV_KEYBOARD, DEV_PAD, DEV_TOUCH, DEV_COUNT };
 enum { PAD_LT = 100, PAD_RT = 101 };
 constexpr int kMaxBind = 3;
@@ -41,6 +42,8 @@ int kbActionOf(int sym);
 bool isGameActionCode(int flashCode);
 // controller: action bound to an input (-1 none)
 int padActionOf(int input);
+// the fullscreen keys aren't the original ones (F11, and the game's own F in its options): the options note names them
+bool fullscreenKeysCustom();
 
 // isaac.ini: read (get returns "" for a missing key) / write (set(key, value); "" = default)
 void bindingsLoad(const std::function<std::string(const std::string&)>& get);
@@ -76,6 +79,7 @@ private:
     void activate(int row);
     void cycle(int row, int dir);
     std::string padName(int input) const;
+    std::string padToken(int input) const;
 };
 std::string keyDisplayName(int sym);
 

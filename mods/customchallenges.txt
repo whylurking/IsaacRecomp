@@ -1,5 +1,5 @@
 ; IsaacRecomp - Challenge Lab: your own challenges, in the order the game shows them (at most 8).
-; These eight come with the program. Change them, or make your own, with tools/challenge_lab_maker.html.
+; These eight come with the program. Change them, or make your own, with tools/atlas.html#challenges.
 ;   goal = mom | moms_heart | isaac | satan | the_chest
 ;   character = isaac | magdalene | cain | judas | bluebaby | eve | samson | thegone (The Gone's mod; Isaac without it)
 ;   items = item numbers, separated by commas (the same one can go more than once; only these are given)

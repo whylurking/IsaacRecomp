@@ -57,6 +57,7 @@ void debugEval(const std::string& e) {
     if (e.compare(0, 6, "gsaac ") == 0) { void goodsaacDebug(const std::string&); goodsaacDebug(e.substr(6)); return; }   // (Good Saac: babies)
     if (e.compare(0, 6, "marks ") == 0) { marksmanDebug(e.substr(6)); return; }   // (Marksman)
     if (e.compare(0, 5, "seed ") == 0) { flashseedDebug(e.substr(5)); return; }   // (Flash Seed)
+    if (e.compare(0, 12, "basementory ") == 0) { basementoryDebug(e.substr(12)); return; }   // (Basementory: state, json, end)
     if (e.compare(0, 5, "gone ") == 0) { thegoneDebug(e.substr(5)); return; }   // (The Gone)
     if (e.compare(0, 9, "goodsaac ") == 0) { goodsaacTeleportDebug(e.substr(9)); return; }   // (Good Saac: Teleport to Room)
     if (e.compare(0, 5, "clab ") == 0) { challengelabDebug(e.substr(5)); return; }   // (Challenge Lab: state, lab, std, start <n>)
@@ -115,6 +116,7 @@ void debugEval(const std::string& e) {
         static RebindScreen w;
         if (e.compare(0, 11, "rebind key ") == 0) w.captureKey(atoi(e.c_str() + 11));
         else if (e.compare(0, 11, "rebind pad ") == 0) w.capturePad(atoi(e.c_str() + 11));
+        else if (e.compare(0, 16, "rebind padstyle ") == 0) { bool av[DEV_COUNT] = {true, true, true}; w.open(av, DEV_PAD, atoi(e.c_str() + 16)); }   // (the controller's page, as 0 Xbox / 1 PlayStation / 2 Nintendo)
         else if (e == "rebind save") bindingsSave([](const std::string& k, const std::string& v) { logf("[ini] %s = %s\n", k.c_str(), v.c_str()); });
         else if (e.size() > 7) w.nav(atoi(e.c_str() + 7));
         else { bool av[DEV_COUNT] = {true, true, true}; w.open(av, DEV_KEYBOARD, 0); }

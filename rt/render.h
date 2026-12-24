@@ -51,7 +51,10 @@ void renderTouchSticks(const TouchStick* sticks, int n);
 void renderPauseButton(double x0, double y0, double x1, double y1);   // window pixels
 // game selection screen when several are available (rects: area of each option, for mouse and touch)
 void renderChooser(int winW, int winH, const std::string& title, const std::vector<std::string>& items, int sel,
-                   const std::string& hint, std::vector<std::array<int, 4>>* rects);
+                   const std::string& hint, std::vector<std::array<int, 4>>* rects, int gapBefore = -1);   // gapBefore: a space above that item
+// a whole-window picture drawn on the CPU (the Atlas): premultiplied 0xAARRGGBB, w x h; rects ({x, y, w, h}): the
+// parts that changed, uploaded again (all of it when the texture is new)
+void renderSurface(int winW, int winH, const uint32_t* px, int w, int h, const std::vector<std::array<int, 4>>& rects);
 void renderEndFrame();   // after the frame's last draw (before presenting it)
 // ---- graphics preloading
 // A rasterized graphic: shape (SWF id), kind, variant (morph frame) and scale in quarter-octaves

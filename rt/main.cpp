@@ -11,6 +11,8 @@
 #include "controls.h"
 #include "menuui.h"
 #include "mods.h"
+#include "atlas/app.h"
+#include "atlas/atlas_run.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #include <sys/stat.h>
@@ -109,7 +111,7 @@ static int asciiOf(SDL_Keycode k, bool shift) {
 // ---- configuration
 struct Config {
     std::string swf, game; bool fullscreen = true; bool vsync = true; int width = 1440, height = 1080; int volume = 100;
-    std::string audioDriver;   // (audio_driver: SDL's audio back end, e.g. Android's "aaudio" / "opensles"; empty: SDL's choice)
+    std::string audioDriver;   // (audio_driver: SDL's audio back end, e.g. Android's "aaudio" / "opensles", Windows' "directsound"; empty: SDL's choice, then the others)
     bool smooth = true; bool filters = true; int cacheMB = fl::g_lim.defaultCacheMB;
     bool gpuSync = !fl::kIsSwitch && !fl::kIsAndroid;   // glFinish after presenting: on Switch/Android it prevents CPU/GPU overlap
     bool lowLatency = true;          // (without gpu_sync) never leave more than one frame queued on the GPU
@@ -132,7 +134,7 @@ struct Config {
 static const char* kLateSettings[][3] = {
     {"gc_after_tick", "; gc_after_tick = 1 frees memory after each game tick has been sent to the screen, so it doesn't delay the\n;   image; 0 = inside the tick, as in 1.3", nullptr},
     {"max_margin", "; max_margin = how far behind the game the image may be shown, in ms (it follows how long the game's ticks take,\n;   to keep motion smooth); a cap keeps the delay constant (late ticks are extrapolated); 0 = automatic (4-30 ms)", nullptr},
-    {"mods", "; mods = the mods that are on: ids of the files in the mods folder, separated by commas (empty: none). The easy\n;   way to change it: open tools/mod_manager.html in a browser", ""},
+    {"mods", "; mods = the mods that are on: ids of the files in the mods folder, separated by commas (empty: none). The easy\n;   way to change it: open tools/atlas.html#mods in a browser", ""},
 };
 static std::string trim(std::string s) { while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back(); size_t i = 0; while (i < s.size() && isspace((unsigned char)s[i])) i++; return s.substr(i); }
 static void loadConfig(const std::string& path, Config& c) {
@@ -385,7 +387,7 @@ static void saveLearned(const std::string& path) {
 }   // (--alpha: fixed interpolation in test mode, to measure its cost)
 // Game selection screen (there are several versions in the folder). Keyboard, mouse, controller and touch.
 // Returns the chosen index, or -1 if the window is closed.
-static int chooseGame(SDL_Window* win, size_t n, const std::function<std::string(size_t)>& title, int sel) {
+static int chooseGame(SDL_Window* win, size_t n, const std::function<std::string(size_t)>& title, int sel) {   // (the last item: the Atlas)
     std::vector<std::string> items; for (size_t i = 0; i < n; i++) items.push_back(title(i));
 #ifdef __SWITCH__
     const char* hint = "A: PLAY    UP/DOWN: CHOOSE";
@@ -439,8 +441,9 @@ static int chooseGame(SDL_Window* win, size_t n, const std::function<std::string
         if (k & (HidNpadButton_Down | HidNpadButton_StickLDown)) sel = (sel + 1) % (int)n;
         if (k & (HidNpadButton_A | HidNpadButton_Plus)) done = sel;
 #endif
+        if (const char* pick = getenv("ISAAC_CHOOSER_PICK")) { static bool once = false; if (!once) { once = true; done = atoi(pick); } }   // (testing)
         if (done >= 0) return done;
-        fl::renderChooser(dw, dh, "THE BINDING OF ISAAC", items, sel, hint, &rects);
+        fl::renderChooser(dw, dh, "THE BINDING OF ISAAC", items, sel, hint, &rects, (int)n - 1);
         fl::renderEndFrame();
         if (const char* shot = getenv("ISAAC_CHOOSER_SHOT")) { fl::renderScreenshot(shot); return -1; }   // (testing)
         SDL_GL_SwapWindow(win);
@@ -462,6 +465,20 @@ static void renderSizeFor(SDL_Window* win, int renderHeight, int& dw, int& dh) {
 #endif
     fl::renderSetOutput(0, 0);
 }
+// The saves' old folder (up to 1.3.x): each file found there is moved into the saves folder - copied if the saves
+// folder doesn't have it yet, then renamed "<name>.moved" where it was (kept as a backup, never read again). Up to
+// 1.9.0 it was only copied and the old file stayed: a save deleted later, or a new copy of the program, brought it
+// back from there every time (a "new" save with progress already in it).
+static void moveOldSaves(const std::string& from, const std::string& to) {
+    for (const char* f : {"isaac_save.sol", "isaac_og_save.sol", "isaac_eternal_save.sol", "preload.txt", "preload_og.txt", "preload_eternal.txt"}) {
+        std::string a = from + f, b = to + f;
+        if (a == b || !platformFileExists(a)) continue;
+        bool have = platformFileExists(b);
+        if (!have && platformCopyFile(a, b)) { have = true; fprintf(stderr, "%s moved from %s to the saves folder\n", f, from.c_str()); }
+        if (have && platformReplaceFile(a, a + ".moved")) fprintf(stderr, "%s%s: the old copy is now %s.moved\n", from.c_str(), f, f);
+    }
+}
+
 int main(int argc, char** argv) {
     fl::platformInitLimits();
     Config cfg;
@@ -470,16 +487,13 @@ int main(int argc, char** argv) {
     std::string base = "sdmc:/switch/isaac/";
     mkdir("sdmc:/switch", 0777); mkdir("sdmc:/switch/isaac", 0777);
     // saves (and the learned preload lists, screenshots, performance.txt) in sd:/switch/isaac/saves/, as on PC (the
-    // folder next to the program). Up to 1.3.1 they were in sd:/switch/isaac/ itself: copied over the first time.
+    // folder next to the program). Up to 1.3.1 they were in sd:/switch/isaac/ itself: moved over the first time (moveOldSaves).
     std::string pref = base + "saves/";
     bool prefOk = mkdir("sdmc:/switch/isaac/saves", 0777) == 0 || errno == EEXIST;
     if (!prefOk) pref = base;
     freopen((base + "log.txt").c_str(), "w", stderr);   // program messages (useful if something fails)
     setvbuf(stderr, nullptr, _IONBF, 0);
-    if (prefOk)
-        for (const char* f : {"isaac_save.sol", "isaac_og_save.sol", "isaac_eternal_save.sol", "preload.txt", "preload_og.txt", "preload_eternal.txt"})
-            if (!platformFileExists(pref + f) && platformFileExists(base + f) && platformCopyFile(base + f, pref + f))
-                fprintf(stderr, "%s copied to the saves folder\n", f);
+    if (prefOk) moveOldSaves(base, pref);
     // an uncaught exception must not return to the loader with threads (audio) still alive: log it and
     // terminate the whole process
     std::set_terminate([] {
@@ -523,16 +537,13 @@ int main(int argc, char** argv) {
     mkdir(base.c_str(), 0777);
     base += "/";
     // saves (and the learned preload lists, screenshots, performance.txt) in IsaacRecomp/saves/, as on PC and Switch.
-    // Up to 1.3.1 they were in IsaacRecomp/ itself: copied over the first time.
+    // Up to 1.3.1 they were in IsaacRecomp/ itself: moved over the first time (moveOldSaves).
     std::string pref = base + "saves/";
     bool prefOk = mkdir((base + "saves").c_str(), 0777) == 0 || errno == EEXIST;
     if (!prefOk) pref = base;
     freopen((base + "log.txt").c_str(), "w", stderr);
     setvbuf(stderr, nullptr, _IONBF, 0);
-    if (prefOk)
-        for (const char* f : {"isaac_save.sol", "isaac_og_save.sol", "isaac_eternal_save.sol", "preload.txt", "preload_og.txt", "preload_eternal.txt"})
-            if (!platformFileExists(pref + f) && platformFileExists(base + f) && platformCopyFile(base + f, pref + f))
-                fprintf(stderr, "%s copied to the saves folder\n", f);
+    if (prefOk) moveOldSaves(base, pref);
     std::set_terminate([] {
         const char* what = "(unknown)";
         try { if (auto e = std::current_exception()) std::rethrow_exception(e); }
@@ -545,9 +556,12 @@ int main(int argc, char** argv) {
     std::string base = SDL_GetBasePath() ? SDL_GetBasePath() : "./";
     // saves (and the learned preload lists, screenshots, performance.txt) in a "saves" folder next to the program.
     // Up to 1.3.0 they were in the user's profile (%APPDATA%\IsaacRecomp\WrathOfTheLamb, ~/.local/share/...): what
-    // is there is copied over the first time.
+    // is there is moved over the first time (see moveOldSaves).
     #ifdef _WIN32
     std::string pref = base + "saves\\";
+    // (Windows: the program has no console - its messages go to log.txt next to it, as on Android and Switch, so a
+    // player can send them when something fails: no sound, a game that doesn't start...)
+    if (!getenv("ISAAC_NOLOGFILE") && freopen((base + "log.txt").c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IONBF, 0);
 #else
     std::string pref = base + "saves/";
 #endif
@@ -555,25 +569,25 @@ int main(int argc, char** argv) {
         char* p = SDL_GetPrefPath("IsaacRecomp", "WrathOfTheLamb"); pref = p ? p : base; if (p) SDL_free(p);   // (read-only folder)
     } else if (char* p = SDL_GetPrefPath("IsaacRecomp", "WrathOfTheLamb")) {
         std::string old = p; SDL_free(p);
-        for (const char* f : {"isaac_save.sol", "isaac_og_save.sol", "isaac_eternal_save.sol", "preload.txt", "preload_og.txt", "preload_eternal.txt"})
-            if (!platformFileExists(pref + f) && platformFileExists(old + f) && platformCopyFile(old + f, pref + f))
-                logf("%s copied from %s to the saves folder\n", f, old.c_str());
+        moveOldSaves(old, pref);
     }
 #endif
 #ifdef FL_LEAN
     fl::g_leanSwf = getenv("ISAAC_NOLEAN") == nullptr; fl::g_leanCacheDir = pref;   // (lean loading: PSP / tests)
 #endif
     loadConfig(base + "isaac.ini", cfg);
-    {   // mods: the "mods" folder next to the program (mods.h), turned on with `mods =` in isaac.ini
+    // mods: the "mods" folder next to the program (mods.h), turned on with `mods =` in isaac.ini
 #ifdef _WIN32
-        std::string modsDir = base + "mods\\";
+    const std::string modsDir = base + "mods\\";
 #else
-        std::string modsDir = base + "mods/";
+    const std::string modsDir = base + "mods/";
 #endif
+    auto initMods = [&]() {   // (again after the Atlas, which may have changed them)
         const char* env = getenv("ISAAC_MODS");   // (tests)
         fl::g_modsSaveDir = pref;
         fl::modsInit(modsDir, env ? env : cfg.mods);
-    }
+    };
+    initMods();
     {   // control bindings (rebinding screen: Options > Controls > Rebind controls)
         std::map<std::string, std::string> kv; std::ifstream f(base + "isaac.ini"); std::string line;
         while (std::getline(f, line)) {
@@ -583,6 +597,7 @@ int main(int argc, char** argv) {
         bindingsLoad([&](const std::string& k) { auto it = kv.find(k); return it == kv.end() ? std::string() : it->second; });
         TouchControls::setLayout(g_bind.touchSwap, g_bind.touchSize, g_bind.touchType);
     }
+    std::string atlasScript;  // --atlas-test <script> (the Atlas drawn to files, no window)
     std::string forcedGame;   // --game og|wotl|eternal (testing, and restart after "Delete save")
     bool headless = false, norender = false, stats = false, perfStart = false; int maxFrames = -1; uint32_t monkeySeed = 0; std::string wavPath; std::vector<ScriptCmd> script; std::string shotPrefix;
     for (int i = 1; i < argc; i++) {
@@ -602,6 +617,7 @@ int main(int argc, char** argv) {
         else if (a == "--alpha" && i + 1 < argc) g_benchAlpha = atof(argv[++i]);
         else if (a == "--save" && i + 1 < argc) g_savePath = argv[++i];
         else if (a == "--game" && i + 1 < argc) { forcedGame = argv[++i]; }
+        else if (a == "--atlas-test" && i + 1 < argc) atlasScript = argv[++i];
         else if (a == "--script" && i + 1 < argc) {
             std::ifstream f(argv[++i]); std::string line;
             while (std::getline(f, line)) { std::istringstream ss(line); ScriptCmd c; if (ss >> c.tick >> c.op) { std::getline(ss, c.arg); c.arg = trim(c.arg); script.push_back(c); } }
@@ -645,6 +661,17 @@ int main(int argc, char** argv) {
     }
     std::sort(found.begin(), found.end(), [](const Found& x, const Found& y) { return x.g < y.g; });   // release order
     for (auto& f : found) logf("game found: %s at %s\n", f.g->title, f.path.c_str());
+    atlas::Env atlasEnv;
+    atlasEnv.base = base; atlasEnv.modsDir = modsDir; atlasEnv.savesDir = pref;
+    for (auto& f : found) atlasEnv.games.push_back(f.g->tag);
+    atlasEnv.touchFirst = kIsAndroid || kIsSwitch;
+    atlasEnv.platform = kIsAndroid ? "android" : kIsSwitch ? "switch" :
+#ifdef _WIN32
+        "windows";
+#else
+        "linux";
+#endif
+    if (!atlasScript.empty()) return atlas::atlasTest(atlasEnv, atlasScript, cfg.width, cfg.height);
 
 #ifdef __SWITCH__
     Uint32 sdlFlags = SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER;   // controllers are read through libnx
@@ -767,9 +794,16 @@ int main(int argc, char** argv) {
     {
         std::string want = !forcedGame.empty() ? forcedGame : cfg.game;
         for (size_t i = 0; i < found.size(); i++) if (want == found[i].g->tag) choice = (int)i;
-        if (found.size() > 1 && forcedGame.empty() && win && !headless) {
-            choice = chooseGame(win, found.size(), [&](size_t i) { return std::string(!strcmp(found[i].g->tag, "og") ? "Original" : found[i].g->title); }, choice);
-            if (choice < 0) { SDL_GL_DeleteContext(gl); SDL_DestroyWindow(win); SDL_Quit(); return 0; }
+        // the list of games is always shown (also with only one): the Atlas is opened from it too
+        if (forcedGame.empty() && win && !headless) {
+            const size_t n = found.size();
+            for (;;) {
+                choice = chooseGame(win, n + 1, [&](size_t i) { return i == n ? std::string("Atlas") : std::string(!strcmp(found[i].g->tag, "og") ? "Original" : found[i].g->title); }, choice);
+                if (choice < 0) { SDL_GL_DeleteContext(gl); SDL_DestroyWindow(win); SDL_Quit(); return 0; }
+                if (choice < (int)n) break;
+                if (!atlas::atlasRun(win, atlasEnv)) { SDL_GL_DeleteContext(gl); SDL_DestroyWindow(win); SDL_Quit(); return 0; }
+                initMods();   // (the Atlas may have changed mods.txt)
+            }
             saveIniValue(base + "isaac.ini", "game", found[choice].g->tag);
         }
     }
@@ -1252,6 +1286,7 @@ int main(int argc, char** argv) {
                     return;
                 }
                 if ((bDown & HidNpadButton_Y) && fl::seedNoteShown() && !inGame) { fl::seedOpen(); seedKeyboard(); return; }
+                if ((bDown & HidNpadButton_X) && fl::dailyNoteShown() && !inGame) { fl::dailyStart(); return; }   // (Flash Seed's Daily Run)
                 if (bDown & HidNpadButton_A) navSink(NAV_CONFIRM);
                 else if (bDown & HidNpadButton_B) navSink(NAV_BACK);
             }
@@ -1573,7 +1608,10 @@ int main(int argc, char** argv) {
                         bool down = e.type == SDL_KEYDOWN; SDL_Keycode sym = e.key.keysym.sym;
                         if (sym == SDLK_AC_BACK && conOn && fl::genesisOpen()) { if (down && !e.key.repeat) conClose(); break; }
                         if (sym == SDLK_AC_BACK) { if (down && !e.key.repeat) { if (wiz.isOpen()) wiz.nav(NAV_BACK); else if (fl::seedEntryOpen()) fl::seedKey(fl::SK_CANCEL); else backKey(); } break; }
-                        if (down && !e.key.repeat && (sym == SDLK_F11 || (sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)))) {
+                        // fullscreen: Alt+Enter, and the key(s) bound to it (F11 unless rebound; not while the console, Flash
+                        // Seed's note or the rebinding screen's capture takes the keys)
+                        const bool fsBound = kbActionOf(sym) == A_FULLSCREEN && !(conOn && fl::genesisOpen()) && !fl::seedEntryOpen() && !wiz.capturing();
+                        if (!kIsSwitch && !kIsAndroid && down && !e.key.repeat && (fsBound || (sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)))) {
                             bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
                             setFullscreen(!fs); pushIn({3, 0, 0, !fs, 0, 0}); break;
                         }
@@ -1619,6 +1657,7 @@ int main(int argc, char** argv) {
                             break;
                         }
                         if (down && !e.key.repeat && sym == SDLK_e && fl::seedNoteShown() && !ctxNow().inGame) { fl::seedOpen(); seedIgnoreText = nowSec() + 0.08; break; }   // (Flash Seed)
+                        if (down && !e.key.repeat && sym == SDLK_y && fl::dailyNoteShown() && !ctxNow().inGame) { fl::dailyStart(); break; }   // (its Daily Run)
                         if (down && !e.key.repeat && sym == SDLK_m && fl::wideMinimapAvailable() && kbActionOf(SDLK_m) < 0) { fl::wideToggleMinimap(); break; }   // (WideSaac's Minimap+)
                         if (wiz.isOpen()) {
                             if (!down) break;
@@ -1644,6 +1683,8 @@ int main(int argc, char** argv) {
                         if (!down) { auto it = kbSent.find(sc); if (it != kbSent.end()) { if (it->second) keySrc(SRC_KEYBOARD, it->second, false); kbSent.erase(it); } break; }
                         int c = sdlToFlash(sym);
                         if (!c) break;
+                        if (c == 70 && fullscreenKeysCustom() && kbActionOf(sym) < 0) c = 0;   // (the game's own F: fullscreen, when the keys are rebound)
+                        if (!c) { kbSent[sc] = 0; break; }
                         Ctx cx = ctxNow();
                         if (g_bind.kbCustom && (cx.play || cx.inGame)) {   // rebound keys (see controls.h)
                             int a = kbActionOf(sym);
@@ -1741,7 +1782,10 @@ int main(int argc, char** argv) {
                             break;
                         }
                         // (Flash Seed: the left face button - SDL names Nintendo controllers' buttons by their letters: Y there)
-                        if (d && (btn == SDL_CONTROLLER_BUTTON_X || (btn == SDL_CONTROLLER_BUTTON_Y && seedPrompt == fl::SEED_PROMPT_NINTENDO)) && fl::seedNoteShown() && !ctxNow().inGame) { fl::seedOpen(); break; }
+                        // (and the Daily Run: the top face button - Nintendo's X)
+                        bool nin = seedPrompt == fl::SEED_PROMPT_NINTENDO;
+                        if (d && btn == (nin ? SDL_CONTROLLER_BUTTON_Y : SDL_CONTROLLER_BUTTON_X) && fl::seedNoteShown() && !ctxNow().inGame) { fl::seedOpen(); break; }
+                        if (d && btn == (nin ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y) && fl::dailyNoteShown() && !ctxNow().inGame) { fl::dailyStart(); break; }
                         if (!d) {   // release: whatever the press sent
                             if (dpad >= 0) { navDpad[dpad] = false; if (dpadDir == dpad) dpadDir = -1; }
                             auto h = padBtnHeld.find(btn); if (h == padBtnHeld.end()) break;
@@ -1756,6 +1800,10 @@ int main(int argc, char** argv) {
                             else if (btn == SDL_CONTROLLER_BUTTON_A || btn == SDL_CONTROLLER_BUTTON_START) wiz.nav(NAV_CONFIRM);
                             else if (btn == SDL_CONTROLLER_BUTTON_B || btn == SDL_CONTROLLER_BUTTON_BACK) wiz.nav(NAV_BACK);
                             break;
+                        }
+                        if (!kIsSwitch && !kIsAndroid && padActionOf(btn) == A_FULLSCREEN) {   // (a button bound to fullscreen: anywhere)
+                            bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+                            setFullscreen(!fs); pushIn({3, 0, 0, !fs, 0, 0}); break;
                         }
                         Ctx cx = ctxNow();
                         if (!cx.play) {
@@ -1789,6 +1837,10 @@ int main(int argc, char** argv) {
                                 fl::g_padQuickReset = trigOn[0] && trigOn[1];
                                 if (on && !was) lastDevice = DEV_PAD;
                                 if (wiz.isOpen()) { if (on && !was && wiz.capturing()) wiz.capturePad(t ? PAD_RT : PAD_LT); break; }
+                                if (!kIsSwitch && !kIsAndroid && padActionOf(t ? PAD_RT : PAD_LT) == A_FULLSCREEN) {   // (a trigger bound to fullscreen)
+                                    if (on && !was) { bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP; setFullscreen(!fs); pushIn({3, 0, 0, !fs, 0, 0}); }
+                                    break;
+                                }
                                 int code = on && play ? padGameCode(t ? PAD_RT : PAD_LT, t ? 32 : 'E') : 0;
                                 if (code != trigSent[t]) {
                                     int src = t ? SRC_TRIGGER_R : SRC_TRIGGERS;

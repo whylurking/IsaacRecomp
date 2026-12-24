@@ -156,7 +156,12 @@ file(WRITE ${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc.tmp "R\"__CLAB__(${_clab}
 configure_file(${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc.tmp ${CMAKE_BINARY_DIR}/gen_inc/clab_bundle.inc COPYONLY)
 include_directories(${CMAKE_BINARY_DIR}/gen_inc)
 
-set(RT_SRC rt/core.cpp rt/display.cpp rt/builtins.cpp rt/swfload.cpp rt/raster.cpp rt/render.cpp rt/snapshot.cpp rt/patches.cpp rt/platform.cpp rt/audio.cpp rt/main.cpp rt/debug.cpp rt/touch.cpp rt/controls.cpp rt/menuui.cpp rt/mods.cpp rt/mod_staton.cpp rt/mod_genesis.cpp rt/mod_widesaac.cpp rt/mod_ui.cpp rt/mod_pilllog.cpp rt/mod_itemnomicon.cpp rt/mod_basetime.cpp rt/mod_thegone.cpp rt/mod_rainbow.cpp rt/mod_goodsaac.cpp rt/mod_continuum.cpp rt/mod_challengelab.cpp rt/mod_marksman.cpp rt/mod_flashseed.cpp rt/discord_rpc.cpp)
+set(RT_SRC rt/core.cpp rt/display.cpp rt/builtins.cpp rt/swfload.cpp rt/raster.cpp rt/render.cpp rt/snapshot.cpp rt/patches.cpp rt/platform.cpp rt/audio.cpp rt/main.cpp rt/debug.cpp rt/touch.cpp rt/controls.cpp rt/menuui.cpp rt/mods.cpp rt/mod_staton.cpp rt/mod_genesis.cpp rt/mod_widesaac.cpp rt/mod_ui.cpp rt/mod_pilllog.cpp rt/mod_itemnomicon.cpp rt/mod_basetime.cpp rt/mod_thegone.cpp rt/mod_rainbow.cpp rt/mod_goodsaac.cpp rt/mod_continuum.cpp rt/mod_challengelab.cpp rt/mod_marksman.cpp rt/mod_flashseed.cpp rt/mod_basementory.cpp rt/discord_rpc.cpp rt/laq_decoders.cpp)
+# the Atlas inside the game (rt/atlas): its data comes from tools/atlas.html (node tools/atlas_gen.js writes rt/atlas/atlas_data.inc)
+if(NOT PSP)
+  list(APPEND RT_SRC rt/atlas/atlas.cpp rt/atlas/atlas_run.cpp rt/atlas/gfx.cpp rt/atlas/ui.cpp rt/atlas/html.cpp rt/atlas/widgets.cpp
+                     rt/atlas/sec_mods.cpp rt/atlas/sec_runs.cpp rt/atlas/sec_challenges.cpp rt/atlas/sec_saves.cpp rt/atlas/saveconv.cpp rt/atlas/sec_genesis.cpp)
+endif()
 if(PSP)   # own main loop and sceGu renderer
   list(REMOVE_ITEM RT_SRC rt/render.cpp rt/main.cpp rt/touch.cpp)
   list(APPEND RT_SRC rt/render_psp.cpp rt/main_psp.cpp)
@@ -227,7 +232,7 @@ elseif(NINTENDO_SWITCH)
   # .elf -> .nro (icon + hbmenu metadata)
   set(APP_TITLE "The Binding of Isaac")
   set(APP_AUTHOR "whylurking")
-  set(APP_VERSION "1.8.0")
+  set(APP_VERSION "1.9.0")
   add_custom_command(TARGET isaac POST_BUILD
     COMMAND ${DEVKITPRO}/tools/bin/nacptool --create "${APP_TITLE}" "${APP_AUTHOR}" "${APP_VERSION}" isaac.nacp
     COMMAND ${DEVKITPRO}/tools/bin/elf2nro $<TARGET_FILE:isaac> isaac.nro --icon=${CMAKE_SOURCE_DIR}/switch/icon.jpg --nacp=isaac.nacp

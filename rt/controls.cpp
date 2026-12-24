@@ -12,12 +12,12 @@ namespace fl {
 Bindings g_bind;
 
 static const char* kActionLabel[A_COUNT] = {"MOVE UP", "MOVE DOWN", "MOVE LEFT", "MOVE RIGHT", "SHOOT UP", "SHOOT DOWN",
-                                            "SHOOT LEFT", "SHOOT RIGHT", "BOMB", "ACTIVE ITEM", "CARD / PILL", "PAUSE"};
+                                            "SHOOT LEFT", "SHOOT RIGHT", "BOMB", "ACTIVE ITEM", "CARD / PILL", "PAUSE", "FULLSCREEN"};
 static const char* kActionKey[A_COUNT] = {"move_up", "move_down", "move_left", "move_right", "shoot_up", "shoot_down",
-                                          "shoot_left", "shoot_right", "bomb", "item", "card", "pause"};
+                                          "shoot_left", "shoot_right", "bomb", "item", "card", "pause", "fullscreen"};
 
 void Bindings::defaultsKb() {
-    static const int d[A_COUNT] = {SDLK_w, SDLK_s, SDLK_a, SDLK_d, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_e, SDLK_SPACE, SDLK_q, SDLK_p};
+    static const int d[A_COUNT] = {SDLK_w, SDLK_s, SDLK_a, SDLK_d, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_e, SDLK_SPACE, SDLK_q, SDLK_p, SDLK_F11};
     for (int a = 0; a < A_COUNT; a++) { kb[a][0] = d[a]; for (int k = 1; k < kMaxBind; k++) kb[a][k] = 0; }
     kbCustom = false;
 }
@@ -53,6 +53,10 @@ int gameCode(int action, bool frog, bool lefty) {
         case A_PAUSE: return 80;
     }
     return 0;
+}
+bool fullscreenKeysCustom() {
+    const int* k = g_bind.kb[A_FULLSCREEN];
+    return !(k[0] == SDLK_F11 && !k[1] && !k[2]);
 }
 int kbActionOf(int sym) {
     if (!sym) return -1;
@@ -102,6 +106,7 @@ void bindingsLoad(const std::function<std::string(const std::string&)>& get) {
     std::string kb = trimmed(get("bind_keyboard"));
     if (!kb.empty()) {
         auto parts = split(kb, ';');
+        if (parts.size() == A_COUNT - 1) parts.push_back("F11");   // (written before the fullscreen action existed)
         if (parts.size() == A_COUNT) {
             Bindings b = g_bind;
             bool ok = true;
@@ -120,6 +125,7 @@ void bindingsLoad(const std::function<std::string(const std::string&)>& get) {
     std::string pd = trimmed(get("bind_controller"));
     if (!pd.empty()) {
         auto parts = split(pd, ';');
+        if (parts.size() == A_COUNT - 1) parts.push_back("");   // (as above: no fullscreen button)
         if (parts.size() == A_COUNT) {
             for (int a = 0; a < A_COUNT; a++) {
                 auto alts = split(parts[a], '|'); int n = 0;
@@ -167,6 +173,11 @@ std::string keyDisplayName(int sym) {
     for (auto& c : n) c = (char)toupper((unsigned char)c);
     return n;
 }
+// a controller's button in a row's value: drawn as its icon (menuui.cpp), its name when it has none
+std::string RebindScreen::padToken(int i) const {
+    if ((i >= 0 && i <= 14) || i == PAD_LT || i == PAD_RT) { std::string t = "\x01"; t += (char)((i == PAD_LT ? 15 : i == PAD_RT ? 16 : i) + 32); return t; }
+    return padName(i);
+}
 std::string RebindScreen::padName(int i) const {
     static const char* gen[] = {"A", "B", "X", "Y", "BACK", "GUIDE", "START", "L3", "R3", "LB", "RB", "D-PAD UP", "D-PAD DOWN",
                                 "D-PAD LEFT", "D-PAD RIGHT", "MISC", "PADDLE 1", "PADDLE 2", "PADDLE 3", "PADDLE 4", "TOUCHPAD"};
@@ -210,7 +221,12 @@ void RebindScreen::build() {
     rows_.push_back({0, 0});
     if (dev_ == DEV_PAD) rows_.push_back({2, 0});
     if (dev_ == DEV_TOUCH) { rows_.push_back({3, 0}); rows_.push_back({7, 0}); rows_.push_back({4, 0}); }
-    else for (int a = 0; a < A_COUNT; a++) rows_.push_back({1, a});
+    else for (int a = 0; a < A_COUNT; a++) {
+#if defined(__SWITCH__) || defined(__ANDROID__)
+        if (a == A_FULLSCREEN) continue;   // (always full screen)
+#endif
+        rows_.push_back({1, a});
+    }
     rows_.push_back({5, 0});
     rows_.push_back({6, 0});
     if (sel_ >= (int)rows_.size()) sel_ = (int)rows_.size() - 1;
@@ -230,7 +246,7 @@ void RebindScreen::publish() {
                 std::string v;
                 for (int k = 0; k < kMaxBind; k++) {
                     if (dev_ == DEV_KEYBOARD && g_bind.kb[row.arg][k]) { if (!v.empty()) v += " / "; v += keyDisplayName(g_bind.kb[row.arg][k]); }
-                    if (dev_ == DEV_PAD && g_bind.pad[row.arg][k] >= 0) { if (!v.empty()) v += " / "; v += padName(g_bind.pad[row.arg][k]); }
+                    if (dev_ == DEV_PAD && g_bind.pad[row.arg][k] >= 0) { if (!v.empty()) v += " / "; v += padToken(g_bind.pad[row.arg][k]); }
                 }
                 u.value = v.empty() ? "-" : v;
                 break;
@@ -246,9 +262,11 @@ void RebindScreen::publish() {
     }
     m.sel = sel_;
     m.capturing = capture_ >= 0; m.blink = blink_;
-    if (capture_ >= 0) m.hint = dev_ == DEV_KEYBOARD ? "PRESS THE NEW KEY  -  ESC: CANCEL" : "PRESS THE NEW BUTTON";
+    if (dev_ == DEV_PAD) m.padStyle = padStyle_;
+    if (capture_ == A_FULLSCREEN) m.hint = dev_ == DEV_KEYBOARD ? "NEW KEY  -  BACKSPACE: NONE  -  ESC: CANCEL" : "NEW BUTTON  -  THE SAME ONE AGAIN: NONE";
+    else if (capture_ >= 0) m.hint = dev_ == DEV_KEYBOARD ? "PRESS THE NEW KEY  -  ESC: CANCEL" : "PRESS THE NEW BUTTON";
     else if (dev_ == DEV_KEYBOARD) m.hint = "ENTER: CHANGE    ESC: BACK";
-    else if (dev_ == DEV_PAD) m.hint = padStyle_ == 1 ? "CROSS: CHANGE    CIRCLE: BACK" : padStyle_ == 2 ? "A: CHANGE    B: BACK" : "A: CHANGE    B: BACK";
+    else if (dev_ == DEV_PAD) m.hint = std::string("\x01") + (char)(32 + (padStyle_ == 2 ? 1 : 0)) + " CHANGE    \x01" + (char)(32 + (padStyle_ == 2 ? 0 : 1)) + " BACK";   // (its confirm / back buttons, as icons)
     else m.hint = "TAP AN OPTION TO CHANGE IT";
     uiPublish(m);
 }
@@ -329,13 +347,20 @@ void RebindScreen::nav(int code) {
 
 bool RebindScreen::captureKey(int sym) {
     if (!open_ || capture_ < 0 || dev_ != DEV_KEYBOARD) return false;
+    if (capture_ == A_FULLSCREEN && (sym == SDLK_BACKSPACE || sym == SDLK_DELETE)) {   // (fullscreen: no key at all)
+        for (int k = 0; k < kMaxBind; k++) g_bind.kb[A_FULLSCREEN][k] = 0;
+        g_bind.kbCustom = true; capture_ = -1; publish(); return true;
+    }
     if (sym != SDLK_ESCAPE) assign(DEV_KEYBOARD, capture_, sym);
     capture_ = -1; publish();
     return true;
 }
 bool RebindScreen::capturePad(int input) {
     if (!open_ || capture_ < 0 || dev_ != DEV_PAD) return false;
-    assign(DEV_PAD, capture_, input);
+    if (capture_ == A_FULLSCREEN && padActionOf(input) == A_FULLSCREEN) {   // (fullscreen: the same button again, none)
+        for (int k = 0; k < kMaxBind; k++) g_bind.pad[A_FULLSCREEN][k] = -1;
+        g_bind.padCustom = true;
+    } else assign(DEV_PAD, capture_, input);
     capture_ = -1; publish();
     return true;
 }

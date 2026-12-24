@@ -86,8 +86,8 @@ void unlSave(int set = 0) {
     bool ok = fclose(f) == 0;
     if (ok) platformReplaceFile(tmp, unlFile(set));
 }
-// (a Challenge Lab run: everything as unlocked, in The Gone's pools too)
-bool unlockedIn(int set, int i) { unlLoad(set); return g_us[set].saved[i] || g_us[set].session[i] || (set == 0 && clabRunActive()); }
+// (a Challenge Lab run: everything as unlocked, in The Gone's and Bumba's pools too)
+bool unlockedIn(int set, int i) { unlLoad(set); return g_us[set].saved[i] || g_us[set].session[i] || clabRunActive(); }
 bool unlocked(int i) { return unlockedIn(0, i); }
 bool bunlocked(int i) { return unlockedIn(1, i); }
 bool itemUnlocked(int k) { return unlockedIn(kItemSet[k], kItemUnl[k]); }
@@ -883,7 +883,8 @@ void effectsTick(const Value& a, bool play) {
     // Nothing: entering a room, each enemy but the bosses may just not be there (no reward: it never was)
     double lev = num(V(R, "lev"), -1);
     if (a.o != g_nothingA || lev != g_nothingLev) { g_nothingA = a.o; g_nothingLev = lev; g_nothingWait = 3; }
-    if (const char* t = getenv("ISAAC_GONENOTHINGAT")) if (g_player.tick == (uint32_t)atoi(t)) g_nothingWait = 1;   // (testing)
+    static const char* const t = getenv("ISAAC_GONENOTHINGAT");   // (testing)
+    if (t) if (g_player.tick == (uint32_t)atoi(t)) g_nothingWait = 1;
     if (g_nothingWait > 0 && --g_nothingWait == 0 && ownsItem(2))
         for (const Value& e : enemies(a)) {
             if (truthy(V(e, "bosser")) || truthy(V(e, "aboss")) || truthy(V(e, "boss")) || truthy(V(e, "minb")) || V(e, "worm").t != T_UNDEF || V(e, "mags").t != T_UNDEF) continue;
@@ -949,8 +950,8 @@ void saveHook(const Value& data, bool before) {
 
 // ---- the unlock cards, in a run (or an ending): the game's own animation, once it is free
 void popupTick() {
-    static bool test = false;   // (testing: ISAAC_GONEPOPUPS shows every card once a run is on)
-    if (!test && getenv("ISAAC_GONEPOPUPS") && V(root(), "a").isObj()) { test = true; for (int u = 0; u < U_N; u++) g_popups.push_back(kSecret0 + u); for (int u = 0; u < B_N; u++) g_popups.push_back(kBSecret0 + u); }
+    static bool test = getenv("ISAAC_GONEPOPUPS") == nullptr;   // (testing: ISAAC_GONEPOPUPS shows every card once a run is on)
+    if (!test && V(root(), "a").isObj()) { test = true; for (int u = 0; u < U_N; u++) g_popups.push_back(kSecret0 + u); for (int u = 0; u < B_N; u++) g_popups.push_back(kBSecret0 + u); }
     if (g_popups.empty()) return;
     Value unl = V(root(), "unl");
     if (!unl.isObj() || unl.o->kind != OK_CLIP || ((MovieClip*)unl.o)->cur != 1) return;
